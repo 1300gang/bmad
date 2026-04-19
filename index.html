@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>BMAD — Face Tower Defense</title>
+  <link rel="stylesheet" href="./src/style.css" />
+
+  <!-- Importmap : MindAR 1.2.5 est un ES module qui importe "three" et "three/addons/..."
+       Il faut donc déclarer ces 3 alias avant de charger nos modules. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+      "mindar-face-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-face-three.prod.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Overlay : permission caméra / loading -->
+  <div id="overlay" class="overlay">
+    <div class="panel">
+      <h1>BMAD</h1>
+      <p class="subtitle">Tower Defense sur ton visage</p>
+      <p id="overlay-msg">Appuie sur <strong>Démarrer</strong> pour autoriser la caméra.</p>
+      <button id="start-btn" class="btn-primary">Démarrer</button>
+      <p id="error-msg" class="error hidden"></p>
+    </div>
+  </div>
+
+  <!-- Flash overlay — éclat rouge rapide sur coup d'organe (juice) -->
+  <div id="flash-overlay" class="flash-overlay"></div>
+
+  <!-- Blindness overlay — vignette + blur en fonction des dégâts aux yeux (D.1) -->
+  <div id="blindness-overlay" class="blindness-overlay"></div>
+
+  <!-- Game Over overlay -->
+  <div id="game-over" class="game-over hidden">
+    <div class="game-over-panel">
+      <div class="game-over-skull">💀</div>
+      <h2>GAME OVER</h2>
+      <p id="game-over-msg">Un organe vital a été détruit.</p>
+      <button id="restart-btn" class="btn-primary">Rejouer</button>
+    </div>
+  </div>
+
+  <!-- HUD de jeu -->
+  <div id="hud" class="hud hidden">
+
+    <!-- Barre supérieure : or | vague | vitesse | pause | son | fps -->
+    <div class="hud-top">
+      <span id="hud-gold" class="hud-pill">💰 500g</span>
+      <span id="hud-wave" class="hud-pill">Vague 1</span>
+      <div class="hud-speed hud-pill" title="Vitesse des ennemis">
+        <span>🐢</span>
+        <input type="range" id="speed-slider" min="0.1" max="2.0" step="0.05" value="1.0" />
+        <span>🐇</span>
+      </div>
+      <div class="hud-controls">
+        <button id="btn-pause" class="hud-btn" title="Pause">⏸</button>
+        <button id="btn-mute"  class="hud-btn" title="Son">🔊</button>
+        <span   id="hud-fps"  class="hud-fps-label">--</span>
+      </div>
+    </div>
+
+    <!-- Toasts — notifications de jeu centrées -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Barres de vie des organes — coin gauche -->
+    <div id="organ-hud" class="organ-hud">
+      <div class="organ-hp">
+        <span class="organ-icon" id="icon-LEFT_EYE">👁</span>
+        <div class="hp-bar-wrap" id="bar-LEFT_EYE"><div class="hp-bar-fill" id="hp-LEFT_EYE"></div></div>
+      </div>
+      <div class="organ-hp">
+        <span class="organ-icon" id="icon-RIGHT_EYE">👁</span>
+        <div class="hp-bar-wrap" id="bar-RIGHT_EYE"><div class="hp-bar-fill" id="hp-RIGHT_EYE"></div></div>
+      </div>
+      <div class="organ-hp">
+        <span class="organ-icon" id="icon-NOSE">👃</span>
+        <div class="hp-bar-wrap" id="bar-NOSE"><div class="hp-bar-fill" id="hp-NOSE"></div></div>
+      </div>
+      <div class="organ-hp">
+        <span class="organ-icon" id="icon-MOUTH">👄</span>
+        <div class="hp-bar-wrap" id="bar-MOUTH"><div class="hp-bar-fill" id="hp-MOUTH"></div></div>
+      </div>
+    </div>
+
+    <!-- Barre de sélection des tours — visible pendant le jeu -->
+    <div id="tower-bar" class="tower-bar">
+      <button class="tower-btn" data-type="LASER">
+        <span class="tower-btn-icon" style="color:#00ff44">⬡</span>
+        <span class="tower-btn-name">Laser</span>
+        <span class="tower-btn-cost">100g</span>
+      </button>
+      <button class="tower-btn" data-type="MISSILE">
+        <span class="tower-btn-icon" style="color:#ff8800">▲</span>
+        <span class="tower-btn-name">Missile</span>
+        <span class="tower-btn-cost">150g</span>
+      </button>
+      <button class="tower-btn" data-type="TESLA">
+        <span class="tower-btn-icon" style="color:#ffff00">◆</span>
+        <span class="tower-btn-name">Tesla</span>
+        <span class="tower-btn-cost">200g</span>
+      </button>
+    </div>
+
+    <!-- Barre de placement — visible uniquement en mode placement -->
+    <div id="placement-bar" class="placement-bar hidden">
+      <button id="placement-cancel" class="placement-cancel">✕</button>
+      <span id="placement-hint" class="placement-hint">Touche ton visage</span>
+      <button id="placement-confirm" class="placement-confirm">✓ Placer</button>
+    </div>
+
+    <!-- Panneau de positionnement des points (spawn + organes) visible en mode debug -->
+    <div id="pos-panel" class="calibration-panel hidden" style="bottom: auto; top: 50px;">
+      <div class="cal-row" style="grid-template-columns: 1fr;">
+        <select id="pos-select" style="background:rgba(255,255,255,0.1);color:#fff;border:1px solid rgba(255,255,255,0.2);border-radius:4px;padding:6px;font-size:0.8rem;width:100%;"></select>
+      </div>
+      <div class="cal-row">
+        <label>X</label>
+        <input type="range" id="pos-x" min="-1" max="1" step="0.01" value="0" />
+        <input type="number" id="pos-x-num" step="0.01" value="0" />
+      </div>
+      <div class="cal-row">
+        <label>Y</label>
+        <input type="range" id="pos-y" min="-1" max="1" step="0.01" value="0" />
+        <input type="number" id="pos-y-num" step="0.01" value="0" />
+      </div>
+      <div class="cal-row">
+        <label>Z</label>
+        <input type="range" id="pos-z" min="-0.5" max="0.5" step="0.005" value="0" />
+        <input type="number" id="pos-z-num" step="0.005" value="0" />
+      </div>
+      <button id="pos-copy" class="cal-btn">Copier tous les JSON</button>
+    </div>
+
+    <!-- Panneau de calibrage HeadOccluder (visible en mode debug "D") -->
+    <div id="calibration-panel" class="calibration-panel hidden">
+      <div class="cal-row">
+        <label for="cal-scale">Échelle</label>
+        <input type="range" id="cal-scale" min="0.001" max="2" step="0.001" value="1" />
+        <input type="number" id="cal-scale-num" min="0.0001" max="5" step="0.0001" value="1" />
+      </div>
+      <div class="cal-row">
+        <label for="cal-offset-y">Décalage Y</label>
+        <input type="range" id="cal-offset-y" min="-0.3" max="0.3" step="0.005" value="0" />
+        <span id="cal-offset-y-val">0.000</span>
+      </div>
+      <div class="cal-row">
+        <label for="cal-offset-z">Décalage Z</label>
+        <input type="range" id="cal-offset-z" min="-0.3" max="0.3" step="0.005" value="0" />
+        <span id="cal-offset-z-val">0.000</span>
+      </div>
+      <button id="cal-copy" class="cal-btn">Copier les valeurs</button>
+    </div>
+  </div>
+
+  <!-- Container MindAR : MindARThree y injecte le <video> + <canvas> -->
+  <div id="ar-container" class="ar-container"></div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
