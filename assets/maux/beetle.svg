@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 150" width="240" height="300">
+  <!-- Scarabée vu de dessus, tête vers le haut (= sens de marche). Dessin de remplacement E.2. -->
+  <g fill="none" stroke="#1b1b1b" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- mandibules -->
+    <path d="M52 16 Q46 6 52 2"/>
+    <path d="M68 16 Q74 6 68 2"/>
+    <!-- pattes gauches -->
+    <path d="M36 50 L18 44 L8 30"/>
+    <path d="M26 76 L10 80 L4 96"/>
+    <path d="M28 104 L14 118 L12 136"/>
+    <!-- pattes droites -->
+    <path d="M84 50 L102 44 L112 30"/>
+    <path d="M94 76 L110 80 L116 96"/>
+    <path d="M92 104 L106 118 L108 136"/>
+  </g>
+  <g stroke="#1b1b1b" stroke-width="4.5" stroke-linejoin="round">
+    <!-- élytres -->
+    <path d="M60 56 C 92 56, 100 90, 96 112 C 92 136, 74 146, 60 146 C 46 146, 28 136, 24 112 C 20 90, 28 56, 60 56 Z" fill="#7c4ddb"/>
+    <!-- pronotum -->
+    <ellipse cx="60" cy="44" rx="27" ry="15" fill="#5b34b0"/>
+    <!-- tête -->
+    <ellipse cx="60" cy="22" rx="15" ry="11" fill="#3f2380"/>
+  </g>
+  <g stroke="#1b1b1b" stroke-width="3.5" stroke-linecap="round">
+    <line x1="60" y1="58" x2="60" y2="144"/>
+  </g>
+  <!-- taches -->
+  <g fill="#1b1b1b">
+    <circle cx="43" cy="88" r="6"/>
+    <circle cx="77" cy="88" r="6"/>
+    <circle cx="46" cy="118" r="5"/>
+    <circle cx="74" cy="118" r="5"/>
+  </g>
+  <g fill="#ffffff" opacity="0.5">
+    <ellipse cx="38" cy="70" rx="4" ry="8"/>
+    <ellipse cx="52" cy="40" rx="6" ry="3"/>
+  </g>
+</svg>

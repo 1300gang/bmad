@@ -1,20 +1,23 @@
 // ============================================================
-// Emplacements de tours — définis par landmark MindAR FaceMesh
+// Emplacements de talismans — définis par landmark MindAR FaceMesh
 //
-// 13 slots au total :
-//   Forehead  : 10, 67, 297, 109, 338
-//   Joue G    : 116, 36, 147
-//   Joue D    : 345, 266, 376
-//   Menton    : 175, 199
+// 13 emplacements, SYMÉTRIQUES gauche/droite (E.3, vérifié sur le
+// modèle canonique de MindAR : chaque landmark gauche a son miroir) :
+//   Front     : 10 (centre), 109 ↔ 338 (intérieur), 67 ↔ 297 (extérieur)
+//   Joues     : 116 ↔ 345 (haut), 36 ↔ 266 (milieu), 147 ↔ 376 (bas)
+//   Menton    : 208 ↔ 428
+// E.3 : forehead_r était 168 (entre les sourcils, au centre) → 297.
+//       Le menton était 175 et 199, deux points sur l'axe central à 0,05
+//       l'un de l'autre → vraie paire gauche/droite 208 ↔ 428.
 // ============================================================
 
 export const TOWER_SLOTS = [
   // --- Front (5) ---
   { id: 'forehead_c',  label: 'Front centre',    landmarkIndex: 10  },
-  { id: 'forehead_l',  label: 'Front gauche',     landmarkIndex: 67  },
-  { id: 'forehead_r',  label: 'Front droite',     landmarkIndex: 297 },
-  { id: 'forehead_ll', label: 'Front gauche ext', landmarkIndex: 109 },
-  { id: 'forehead_rr', label: 'Front droite ext', landmarkIndex: 338 },
+  { id: 'forehead_l',  label: 'Front gauche ext', landmarkIndex: 67  },
+  { id: 'forehead_r',  label: 'Front droite ext', landmarkIndex: 297 },
+  { id: 'forehead_ll', label: 'Front gauche int', landmarkIndex: 109 },
+  { id: 'forehead_rr', label: 'Front droite int', landmarkIndex: 338 },
   // --- Joue gauche (3) ---
   { id: 'cheek_l_h',  label: 'Joue gauche haut', landmarkIndex: 116 },
   { id: 'cheek_l_m',  label: 'Joue gauche mid',  landmarkIndex: 36  },
@@ -24,6 +27,6 @@ export const TOWER_SLOTS = [
   { id: 'cheek_r_m',  label: 'Joue droite mid',  landmarkIndex: 266 },
   { id: 'cheek_r_lo', label: 'Joue droite bas',  landmarkIndex: 376 },
   // --- Menton (2) ---
-  { id: 'chin_l', label: 'Menton gauche', landmarkIndex: 175 },
-  { id: 'chin_r', label: 'Menton droite', landmarkIndex: 199 },
+  { id: 'chin_l', label: 'Menton gauche', landmarkIndex: 208 },
+  { id: 'chin_r', label: 'Menton droite', landmarkIndex: 428 },
 ];

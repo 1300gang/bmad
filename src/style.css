@@ -128,8 +128,10 @@ html, body {
   left: 0;
   right: 0;
   display: flex;
+  flex-wrap: wrap;          /* téléphone étroit : les boutons passent à la ligne, à droite */
   align-items: center;
   gap: 8px;
+  row-gap: 6px;
   padding: 10px 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.8rem;
@@ -171,6 +173,8 @@ html, body {
   transition: background 0.15s;
 }
 .hud-btn:active { background: rgba(255,255,255,0.15); }
+/* E.0 : bouton debug routes activé */
+.hud-btn.hud-btn-active { border-color: #ffee00; box-shadow: 0 0 8px rgba(255,238,0,0.6); }
 
 .hud-fps-label {
   font-size: 0.7rem;
@@ -343,22 +347,26 @@ html, body {
 }
 
 /* ============================================================
-   Blindness overlay — vignette + blur CSS (D.1)
+   E.4 : flou des yeux abîmés (remplace la cécité D.1). Une ellipse par œil,
+   placée et dimensionnée à chaque image par OrganFxSystem sur la moitié du
+   visage de cet œil : elle suit la tête. Bords très doux (masque radial).
+   Le noir et la tache sont dessinés en 3D sur le visage (pas ici).
    z-index 25 : au-dessus du canvas AR (0) mais sous le HUD (50).
-   → le blur affecte la vue caméra, le HUD reste lisible.
    ============================================================ */
-
-.blindness-overlay {
+.eye-fx {
   position: fixed;
-  inset: 0;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
   z-index: 25;
   pointer-events: none;
-  background: transparent;
-  transition:
-    background      0.6s ease,
-    backdrop-filter 0.6s ease,
-    -webkit-backdrop-filter 0.6s ease;
-  will-change: backdrop-filter, background;
+  visibility: hidden;
+  background: none;
+  border-radius: 50%;
+  will-change: transform;
+  -webkit-mask-image: radial-gradient(closest-side, #000 45%, transparent 100%);
+          mask-image: radial-gradient(closest-side, #000 45%, transparent 100%);
 }
 
 /* ============================================================
@@ -390,9 +398,30 @@ html, body {
 }
 
 .organ-hp {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto;
   align-items: center;
-  gap: 5px;
+  column-gap: 5px;
+}
+.organ-hp .organ-icon { grid-row: span 2; }
+
+/* E.3 : bouclier de l'Égide — fine barre nacrée sous la barre de vie */
+.shield-bar {
+  grid-column: 2;
+  width: 52px;
+  height: 3px;
+  margin-top: 2px;
+  background: rgba(159, 243, 255, 0.15);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.shield-bar.hidden { display: none; }
+.shield-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: #9ff3ff;
+  box-shadow: 0 0 4px #9ff3ff;
+  transition: width 0.18s ease;
 }
 
 .organ-icon {
@@ -437,6 +466,12 @@ html, body {
 }
 .organ-icon.organ-icon-hitting {
   animation: organ-icon-hit 0.38s ease-out forwards;
+}
+
+/* E.1 : organe détruit — icône éteinte, la partie continue */
+.organ-icon.organ-icon-dead {
+  filter: grayscale(1) brightness(0.45);
+  opacity: 0.55;
 }
 
 /* ============================================================
@@ -515,8 +550,8 @@ html, body {
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  padding: 10px 14px;
-  min-width: 72px;
+  padding: 8px 10px;
+  min-width: 68px;
   background: rgba(0, 0, 0, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 12px;
@@ -545,6 +580,15 @@ html, body {
 .tower-btn-icon {
   font-size: 1.3rem;
   line-height: 1;
+  height: 26px;
+}
+.tower-btn-icon svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+
+/* E.3 : fonction du talisman en un verbe */
+.tower-btn-verb {
+  font-size: 0.62rem;
+  opacity: 0.75;
+  letter-spacing: 0.02em;
 }
 
 .tower-btn-name {

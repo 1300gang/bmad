@@ -6,21 +6,43 @@
 // Story B.1 : EnemySystem + vague auto-spawn
 // Story B.2 : Anchors MindAR par landmark pour organes + spawn points
 // Story C.1 : TowerSystem + EconomySystem + placement UI
+// Story E.1 : la partie continue jusqu'au dernier organe
+// Story E.0 : HeadSurface (surface de la tête en local) + debug des routes
+// Story E.2 : maux dessinés (archétypes + dessins préchargés)
+// Story E.3 : talismans (attaquer / ralentir / repousser / protéger),
+//             TowerSystem → TalismanSystem, boucliers d'organes
+// Story E.4 : malus des organes (OrganFxSystem) : vision abîmée par œil,
+//             nuage de bouche, écoulement du nez
 // ============================================================
 
 import * as THREE from 'three';
 import { MindARThree } from 'mindar-face-three';
 import { AssetLoader } from './AssetLoader.js';
 import { EnemySystem } from '../systems/EnemySystem.js';
-import { TowerSystem } from '../systems/TowerSystem.js';
+import { TalismanSystem } from '../systems/TalismanSystem.js';
+import { OrganFxSystem } from '../systems/OrganFxSystem.js';
 import { EconomySystem } from '../systems/EconomySystem.js';
 import { TEST_WAVE } from '../config/waves.js';
 import { ORGAN_LIST } from '../config/organs.js';
 import { BORDER_SPAWN_POINTS } from '../config/enemyTypes.js';
 import { TOWER_SLOTS } from '../config/towerSlots.js';
-import { TOWER_TYPES } from '../config/towerTypes.js';
+import { TALISMANS } from '../config/talismans.js';
 import { AudioSystem } from '../systems/AudioSystem.js';
 import { BALANCE } from '../config/balance.js';
+import { HeadSurface } from '../utils/HeadSurface.js';
+import { ARCHETYPE_LIST, DRAWING_STYLE } from '../config/archetypes.js';
+import { preloadSprites } from './SpriteLibrary.js';
+import { DebugRoutes } from './DebugRoutes.js';
+import {
+  initDebugLandmarks,
+  updateDebugLandmarks,
+  initDebugOverlay2D,
+  updateDebugOverlay2D,
+  toggleLandmarkLabels,
+} from './debug-landmarks.js';
+
+/** Clé localStorage du rendu des maux rampants (face caméra / à plat). */
+const DRAWING_STYLE_KEY = 'ftd.drawingStyle';
 
 export class GameManager {
   constructor({ container, onStatus = () => {}, debug = false } = {}) {
@@ -40,13 +62,17 @@ export class GameManager {
     this.organAnchors    = {};    // { [organId]: { anchor, config, marker } }
     this.spawnAnchors    = [];    // [{ anchor, config, marker }]
     this.towerSlotAnchors = [];   // [{ anchor, config, marker }]
+    this.fxAnchors        = new Map(); // E.4 : landmark → anchor (malus des organes)
 
     // Debug markers A.2 (kept for legacy alignment check)
     this.testMarkers = [];
 
-    this.enemySystem  = null;
-    this.towerSystem  = null;
-    this.economySystem = null;
+    // Landmark debug
+    this.landmarkDebug = false;
+
+    this.enemySystem    = null;
+    this.talismanSystem = null;
+    this.economySystem  = null;
 
     this.assets    = new AssetLoader();
     this.debug     = debug;
@@ -62,13 +88,16 @@ export class GameManager {
     this.onPlacementFailed = null;
     /** (organs: object) => void — appelé ~10×/s pendant les dégâts */
     this.onOrganHealthChange = null;
-    /** () => void — appelé une fois quand un organe est détruit */
+    /** (deadLabels: string[]) => void — appelé une fois quand TOUS les organes sont détruits (E.1) */
     this.onGameOver = null;
 
     this._gameOver = false;
     this._paused   = false;
     this._lastHealthUpdate = 0;
     this._lastOrganToast   = {};  // throttle toast par organe
+
+    // E.1 : organes détruits, dans l'ordre de destruction
+    this._deadOrganIds = new Set();
 
     /** Notification toast : (text, type) => void */
     this.onToast = null;
@@ -80,7 +109,16 @@ export class GameManager {
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'd' || e.key === 'D') this.toggleDebug();
+      if (e.key === 'h' || e.key === 'H') this.toggleLandmarkDebug();
+      if (e.key === 'r' || e.key === 'R') this.toggleRouteDebug();
+      if (e.key === 'b' || e.key === 'B') this.toggleDrawingStyle();
     });
+
+    // Rendu des maux rampants mémorisé d'une partie à l'autre (face caméra par défaut)
+    try {
+      const saved = localStorage.getItem(DRAWING_STYLE_KEY);
+      if (saved === 'flat' || saved === 'billboard') DRAWING_STYLE.crawlers = saved;
+    } catch { /* stockage indisponible (navigation privée) : on garde le défaut */ }
   }
 
   async init() {
@@ -107,7 +145,13 @@ export class GameManager {
     this.headOccluder.position.set(0, 0.000, 0.020);
     this.faceAnchor.group.add(this.headOccluder);
 
-    // 5) Cube de test A.1 supprimé — plus nécessaire
+    // 5) E.0 : surface de la tête en espace local — sert à TOUT ce qui se pose
+    //    ou se déplace sur la peau (ennemis, talismans, organes visés)
+    this.headSurface = new HeadSurface(this.faceAnchor.group);
+    this.headSurface.setOccluder(this.headOccluder);
+
+    // E.2 : dessins des maux (un échec retombe sur un rond coloré)
+    await preloadSprites(ARCHETYPE_LIST.map(a => a.sprite));
 
     // 6) Anchors organes — un anchor MindAR par landmark de visage
     //    Chaque anchor.group suit automatiquement le landmark en temps réel.
@@ -119,21 +163,23 @@ export class GameManager {
     // 8) Anchors tower slots — landmark pour chaque emplacement de tour
     this._initTowerSlotAnchors();
 
+    // 8b) E.4 : landmarks des malus (yeux, bouche, narines, lèvre, menton)
+    for (const index of OrganFxSystem.LANDMARKS) this.fxAnchors.set(index, this.mindarThree.addAnchor(index));
+
     // 9) Marqueurs debug A.2 (front/joues/menton sur faceAnchor)
     this._addTestMarkers();
 
     // 10) EconomySystem + init HP organes depuis ORGAN_LIST
     this.economySystem = new EconomySystem({ startingGold: BALANCE.startingGold });
-    for (const organ of ORGAN_LIST) {
-      this.economySystem.organs[organ.id] = { hp: organ.hp, maxHp: organ.maxHp };
-    }
+    for (const organ of ORGAN_LIST) this.economySystem.addOrgan(organ.id, organ.hp, organ.maxHp);
 
     // 11) EnemySystem
     this.enemySystem = new EnemySystem({
       parentGroup:   this.faceAnchor.group,
-      headOccluder:  this.headOccluder,
+      surface:       this.headSurface,
       organAnchors:  this.organAnchors,
       spawnAnchors:  this.spawnAnchors,
+      isOrganAlive:  (id) => this.economySystem.isOrganAlive(id),
     });
 
     this.enemySystem.addEventListener('enemyKilled', (e) => {
@@ -144,65 +190,53 @@ export class GameManager {
       this.onToast?.(`+${bounty}g ennemi éliminé`, 'gold');
     });
 
-    // C.3 : dégâts organes → UI + sons + game over
-    this.enemySystem.onOrganDamage = (organId, amount) => {
-      if (this._gameOver) return;
-      const justDied = this.economySystem.damageOrgan(organId, amount);
+    // C.3 / E.1 : dégâts organes → UI + sons + redirection + game over
+    this.enemySystem.onOrganDamage = (organId, amount) => this._handleOrganDamage(organId, amount);
 
-      // Feedback visuel immédiat — non throttlé (flash barre + icône + écran)
-      this.onOrganHit?.(organId);
-
-      // Throttle mise à jour UI santé (~10×/s)
-      const now = performance.now();
-      if (now - this._lastHealthUpdate > 100) {
-        this._lastHealthUpdate = now;
-        this.onOrganHealthChange?.(this.economySystem.organs);
-      }
-
-      // Toast + son d'alerte (max 1× par organe par 3 s)
-      if (!this._lastOrganToast[organId] || now - this._lastOrganToast[organId] > 3000) {
-        this._lastOrganToast[organId] = now;
-        const organ = ORGAN_LIST.find(o => o.id === organId);
-        this.onToast?.(`⚠ ${organ?.label ?? organId} touché !`, 'warn');
-        this.audio.playOrganHit();
-      }
-
-      if (justDied) this._triggerGameOver(organId);
-    };
-
-    // 12) TowerSystem
-    this.towerSystem = new TowerSystem({
+    // 12) TalismanSystem (E.3)
+    this.talismanSystem = new TalismanSystem({
       parentGroup:  this.faceAnchor.group,
-      headOccluder: this.headOccluder,
+      surface:      this.headSurface,
       camera:       this.camera,
     });
-    this.towerSystem.initSlots(this.towerSlotAnchors);
-    // C.2 : donne accès aux ennemis pour ciblage + tir
-    this.towerSystem.setEnemySystem(this.enemySystem);
+    this.talismanSystem.initSlots(this.towerSlotAnchors);
+    // Accès aux ennemis (cibles, auras) et aux organes (boucliers)
+    this.talismanSystem.setEnemySystem(this.enemySystem);
+    this.talismanSystem.setEconomy(this.economySystem);
 
-    // D.3 : sons de tir selon le type de tour
-    this.towerSystem.onTowerFired = (typeId) => {
-      if      (typeId === 'LASER')   this.audio.playLaser();
-      else if (typeId === 'MISSILE') this.audio.playMissile();
-      else if (typeId === 'TESLA')   this.audio.playTesla();
-    };
-
-    this.towerSystem.addEventListener('towerPlaced', (e) => {
-      this.audio.playTowerPlaced();
-      this.onToast?.('Tour placée ! ✓', 'success');
+    // E.0 : debug des routes et des normales (touche R / bouton 🐞)
+    this.debugRoutes = new DebugRoutes({
+      parentGroup: this.faceAnchor.group,
+      surface:     this.headSurface,
+      enemySystem: this.enemySystem,
+      talismanSystem: this.talismanSystem,
     });
 
-    this.towerSystem.addEventListener('placementFailed', (e) => {
+    // E.3 : un son par fonction
+    this.talismanSystem.onEffect = (core) => {
+      if      (core === 'ATTACK') this.audio.playAttack();
+      else if (core === 'SLOW')   this.audio.playSlow();
+      else if (core === 'PUSH')   this.audio.playPush();
+    };
+
+    this.talismanSystem.addEventListener('talismanPlaced', (e) => {
+      this.audio.playTalismanPlaced();
+      this.onToast?.(`${e.detail.label} posée ✓`, 'success');
+      this.onGoldChange?.(this.economySystem.gold);
+    });
+
+    this.talismanSystem.addEventListener('placementFailed', (e) => {
       if (e.detail.reason === 'not_enough_gold') {
         this.audio.playUIClick();
         this.onToast?.('Or insuffisant !', 'error');
       }
+      this.onPlacementFailed?.(e.detail);
     });
 
-    this.towerSystem.addEventListener('placementModeChanged', (e) => {
+    this.talismanSystem.addEventListener('placementModeChanged', (e) => {
       if (e.detail.active) {
-        // En mode placement : allume uniquement les slots LIBRES (points bleus sur le visage)
-        for (const slot of this.towerSystem.slots) {
+        // En mode placement : allume uniquement les emplacements LIBRES (points bleus sur le visage)
+        for (const slot of this.talismanSystem.slots) {
           slot.marker.visible = !slot.occupied;
         }
       } else {
@@ -213,14 +247,108 @@ export class GameManager {
       }
       this.onPlacementModeChange?.(e.detail);
     });
-    this.towerSystem.addEventListener('placementFailed', (e) => {
-      this.onPlacementFailed?.(e.detail);
-    });
-    this.towerSystem.addEventListener('towerPlaced', () => {
-      this.onGoldChange?.(this.economySystem.gold);
+
+    // E.3 : aperçu (portée, organes couverts par l'Égide)
+    this.talismanSystem.addEventListener('placementPreview', (e) => {
+      const { type, covered } = e.detail;
+      this.onPlacementPreview?.({ type, covered, coveredLabels: covered.map(id => this._organLabel(id)) });
     });
 
+    // 13) E.4 : malus visibles des organes. Le maillage du visage de MindAR
+    //     porte le voile des yeux (invisible tant qu'aucun œil n'est abîmé).
+    this.faceMesh = this.mindarThree.addFaceMesh();
+    this.scene.add(this.faceMesh);
+    this.organFx = new OrganFxSystem({
+      parentGroup: this.faceAnchor.group,
+      camera:      this.camera,
+      landmark:    (index, out) => this._landmarkLocal(index, out),
+      faceMesh:    this.faceMesh,
+      eyeOverlays: {
+        LEFT_EYE:  document.getElementById('eye-fx-left'),
+        RIGHT_EYE: document.getElementById('eye-fx-right'),
+      },
+      viewport: () => this.renderer.domElement.getBoundingClientRect(),
+      config: BALANCE.organFx,
+    });
+    this.organFx.onBlurDisabled = () => this.onToast?.('Flou des yeux coupé pour garder la fluidité', 'info');
+
     this.onStatus('prêt');
+  }
+
+  /** E.4 : position d'un landmark suivi, dans l'espace local de faceAnchor. */
+  _landmarkLocal(index, out) {
+    const anchor = this.fxAnchors.get(index);
+    if (!anchor) return null;
+    anchor.group.getWorldPosition(out);
+    return this.faceAnchor.group.worldToLocal(out);
+  }
+
+  /**
+   * C.3 / E.1 : un ennemi inflige des dégâts à un organe.
+   * Un organe détruit est « éteint » : les ennemis qui le visaient se redirigent
+   * vers l'organe vivant le plus proche. La partie ne s'arrête que lorsque
+   * tous les organes sont détruits.
+   */
+  _handleOrganDamage(organId, amount) {
+    if (this._gameOver) return;
+    if (!this.economySystem.isOrganAlive(organId)) return;
+    const { absorbed, dealt, shieldBroken, justDied } = this.economySystem.damageOrgan(organId, amount);
+    const now = performance.now();
+    const label = this._organLabel(organId);
+
+    // E.3 : l'Égide encaisse — couronne qui pulse + tintement (max ~3×/s par organe)
+    if (absorbed > 0) {
+      this.talismanSystem?.onShieldHit(organId);
+      this._lastShieldSound ??= {};
+      if (shieldBroken) {
+        this.audio.playShieldBreak();
+        this.onToast?.(`🛡 Bouclier brisé : ${label}`, 'warn');
+      } else if (!this._lastShieldSound[organId] || now - this._lastShieldSound[organId] > 350) {
+        this._lastShieldSound[organId] = now;
+        this.audio.playShieldHit();
+      }
+    }
+
+    // Throttle mise à jour UI santé (~10×/s) — forcée quand l'organe meurt
+    if (justDied || now - this._lastHealthUpdate > 100) {
+      this._lastHealthUpdate = now;
+      this.economySystem.shieldsDirty = false;
+      this.onOrganHealthChange?.(this.economySystem.organs);
+    }
+    if (dealt <= 0) return; // tout absorbé : l'organe n'est pas touché
+
+    // Feedback visuel immédiat — non throttlé (flash barre + icône + écran)
+    this.onOrganHit?.(organId);
+
+    if (!justDied) {
+      // Toast + son d'alerte (max 1× par organe par 3 s)
+      if (!this._lastOrganToast[organId] || now - this._lastOrganToast[organId] > 3000) {
+        this._lastOrganToast[organId] = now;
+        this.onToast?.(`⚠ ${label} touché !`, 'warn');
+        this.audio.playOrganHit();
+      }
+      return;
+    }
+
+    // --- L'organe vient de mourir ---
+    this._deadOrganIds.add(organId);
+    this.audio.playOrganHit();
+
+    if (this.economySystem.isGameOver()) {
+      this._triggerGameOver();
+      return;
+    }
+
+    const remaining = this.economySystem.livingOrganIds().length;
+    this.onToast?.(
+      `💀 Organe détruit : ${label} — ${remaining} organe${remaining > 1 ? 's' : ''} restant${remaining > 1 ? 's' : ''}`,
+      'error'
+    );
+    this.enemySystem.retargetFrom(organId);
+  }
+
+  _organLabel(organId) {
+    return ORGAN_LIST.find(o => o.id === organId)?.label ?? organId;
   }
 
   _initOrganAnchors() {
@@ -268,6 +396,11 @@ export class GameManager {
     this.onStatus('demande caméra…');
     await this.mindarThree.start();
 
+    // Initialise le debug landmarks 3D
+    initDebugLandmarks(this.mindarThree, this.scene, this.camera, this.renderer);
+    // Optionnel : fallback 2D si tu peux accéder à la vidéo
+    // initDebugOverlay2D(document.querySelector('video'));
+
     this._running  = true;
     this._lastTime = performance.now();
     this.onStatus('tracking actif');
@@ -285,11 +418,26 @@ export class GameManager {
     const dt = Math.min((time - this._lastTime) / 1000, 0.1);
     this._lastTime = time;
 
+    // Mets à jour les positions des landmarks
+    updateDebugLandmarks();
+
     // Pause la logique de jeu (game over ou pause joueur)
     if (!this._gameOver && !this._paused) {
       this.enemySystem?.update(dt);
-      this.towerSystem?.update(dt);
+      this.talismanSystem?.update(dt);
+      // E.4 : toboggan, les rampants dans la coulée du nez accélèrent
+      if (this.enemySystem) this.organFx?.applySlide(this.enemySystem.enemies);
+      // E.3 : boucliers qui se rechargent → barres du HUD (~10×/s)
+      const now = performance.now();
+      if (this.economySystem?.shieldsDirty && now - this._lastHealthUpdate > 100) {
+        this._lastHealthUpdate = now;
+        this.economySystem.shieldsDirty = false;
+        this.onOrganHealthChange?.(this.economySystem.organs);
+      }
     }
+    // E.4 : les malus suivent les PV (y compris en pause et après la fin de partie)
+    if (this.economySystem) this.organFx?.update(dt, this.economySystem.organs);
+    this.debugRoutes?.update(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -309,8 +457,7 @@ export class GameManager {
       this.headOccluder.scale.setScalar(0.075);
       this.headOccluder.position.set(0, 0.000, 0.020);
       this.faceAnchor.group.add(this.headOccluder);
-      if (this.enemySystem)  this.enemySystem.headOccluder  = this.headOccluder;
-      if (this.towerSystem)  this.towerSystem.headOccluder  = this.headOccluder;
+      this.headSurface?.setOccluder(this.headOccluder);
     }
 
     for (const m of this.testMarkers) m.visible = this.debug;
@@ -337,19 +484,58 @@ export class GameManager {
     }
   }
 
+  toggleLandmarkDebug() {
+    this.landmarkDebug = !this.landmarkDebug;
+    console.log('[BMAD] landmark debug =', this.landmarkDebug);
+    toggleLandmarkLabels(this.landmarkDebug);
+  }
+
   // ----------------------------------------------------------------
   // API publique calibration HeadOccluder
   // ----------------------------------------------------------------
 
-  setHeadScale(s)    { if (this.headOccluder) this.headOccluder.scale.setScalar(s); }
-  setHeadOffset(y,z) { if (this.headOccluder) this.headOccluder.position.set(0, y, z); }
+  setHeadScale(s) {
+    if (!this.headOccluder) return;
+    this.headOccluder.scale.setScalar(s);
+    this.headSurface?.rebuild();
+  }
+  setHeadOffset(y, z) {
+    if (!this.headOccluder) return;
+    this.headOccluder.position.set(0, y, z);
+    this.headSurface?.rebuild();
+  }
+
+  /** E.0 : affiche / masque les routes des ennemis et les normales. */
+  toggleRouteDebug() {
+    const on = this.debugRoutes?.toggle() ?? false;
+    this.onToast?.(on ? '🐞 Routes et normales : ON' : '🐞 Routes et normales : OFF', 'info');
+    return on;
+  }
+
+  /** Rendu des maux rampants : 'billboard' (face caméra) ou 'flat' (à plat sur la peau). */
+  get drawingStyle() { return DRAWING_STYLE.crawlers; }
+
+  setDrawingStyle(style) {
+    DRAWING_STYLE.crawlers = style === 'flat' ? 'flat' : 'billboard';
+    try { localStorage.setItem(DRAWING_STYLE_KEY, DRAWING_STYLE.crawlers); } catch { /* ignoré */ }
+    this.enemySystem?.refreshVisuals();
+    return DRAWING_STYLE.crawlers;
+  }
+
+  /** Bascule face caméra ↔ à plat (touche B, bouton 🪧). */
+  toggleDrawingStyle() {
+    const style = this.setDrawingStyle(DRAWING_STYLE.crawlers === 'flat' ? 'billboard' : 'flat');
+    this.onToast?.(style === 'flat' ? '🪧 Dessins : à plat sur la peau' : '🪧 Dessins : face caméra', 'info');
+    return style;
+  }
+
   getHeadCalibration() {
     if (!this.headOccluder) return null;
     return { scale: this.headOccluder.scale.x, offsetY: this.headOccluder.position.y, offsetZ: this.headOccluder.position.z };
   }
 
   // ----------------------------------------------------------------
-  // API publique Tower Placement (C.1)
+  // API publique placement des talismans (C.1, E.3)
   // ----------------------------------------------------------------
 
   /** Pause / reprise du jeu */
@@ -369,42 +555,41 @@ export class GameManager {
   /** Ajuste la vitesse globale des ennemis (mouvement + spawn). */
   setEnemySpeed(mult) { this.enemySystem?.setSpeedMultiplier(mult); }
 
-  /** Appelé quand le joueur sélectionne un type de tour dans la barre */
-  enterTowerPlacement(towerTypeId) {
-    const typeDef = TOWER_TYPES[towerTypeId];
-    if (!typeDef) return;
-    if ((this.economySystem?.gold ?? 0) < typeDef.cost) {
+  /** Le joueur choisit un talisman dans la barre. @param {string} core */
+  enterTalismanPlacement(core) {
+    const def = TALISMANS[core];
+    if (!def) return;
+    if ((this.economySystem?.gold ?? 0) < def.cost) {
       this.audio.playUIClick();
       this.onToast?.('Or insuffisant !', 'error');
       this.onPlacementFailed?.({ reason: 'not_enough_gold' });
       return;
     }
     this.audio.playUIClick();
-    this.towerSystem?.enterPlacementMode(towerTypeId, typeDef);
+    this.talismanSystem?.enterPlacementMode(core);
   }
 
-  /** Appelé par le bouton "Annuler" */
-  cancelTowerPlacement() {
-    this.towerSystem?.exitPlacementMode();
+  /** Bouton « Annuler » */
+  cancelTalismanPlacement() {
+    this.talismanSystem?.exitPlacementMode();
   }
 
-  /** Appelé par le bouton "Placer ✓" */
-  confirmTowerPlacement() {
-    this.towerSystem?.confirmPlacement((cost) => {
-      const ok = this.economySystem?.spend(cost) ?? false;
-      return ok;
-    });
+  /** Bouton « Poser ✓ » */
+  confirmTalismanPlacement() {
+    this.talismanSystem?.confirmPlacement((cost) => this.economySystem?.spend(cost) ?? false);
   }
 
-  /** Appelé sur pointerdown sur l'AR container (quand en placement mode) */
+  /** pointerdown sur l'AR container (en mode placement) */
   handlePlacementTap(clientX, clientY) {
-    this.towerSystem?.handleTap(clientX, clientY);
+    this.talismanSystem?.handleTap(clientX, clientY);
   }
 
-  /** Retourne true si le joueur peut se payer le type donné */
-  canAfford(towerTypeId) {
-    const typeDef = TOWER_TYPES[towerTypeId];
-    return typeDef && (this.economySystem?.gold ?? 0) >= typeDef.cost;
+  get placementMode() { return this.talismanSystem?.placementMode ?? false; }
+
+  /** true si le joueur peut se payer ce talisman. @param {string} core */
+  canAfford(core) {
+    const def = TALISMANS[core];
+    return !!def && (this.economySystem?.gold ?? 0) >= def.cost;
   }
 
   /** Or courant */
@@ -413,14 +598,18 @@ export class GameManager {
   /** État des organes (pour init UI) */
   getOrgans() { return this.economySystem?.organs ?? {}; }
 
-  _triggerGameOver(deadOrganId) {
+  /** E.1 : fin de partie — tous les organes sont détruits. */
+  _triggerGameOver() {
     if (this._gameOver) return;
     this._gameOver = true;
-    const label = this.organAnchors[deadOrganId]?.config?.label ?? deadOrganId;
-    console.log(`[BMAD] GAME OVER — ${label} détruit`);
+
+    // Noms des organes, dans l'ordre où ils ont été détruits
+    const deadLabels = Array.from(this._deadOrganIds, id => this._organLabel(id));
+
+    console.log(`[BMAD] GAME OVER — tous les organes détruits : ${deadLabels.join(', ')}`);
     this.onOrganHealthChange?.(this.economySystem.organs);
     this.audio.playGameOver();
-    this.onGameOver?.(label);
+    this.onGameOver?.(deadLabels);
   }
 
   // ----------------------------------------------------------------
@@ -442,7 +631,8 @@ export class GameManager {
     this._running = false;
     this.renderer?.setAnimationLoop(null);
     this.enemySystem?.dispose();
-    this.towerSystem?.dispose();
+    this.talismanSystem?.dispose();
+    this.organFx?.dispose();
     if (this.mindarThree) await this.mindarThree.stop();
     this.onStatus('arrêté');
   }

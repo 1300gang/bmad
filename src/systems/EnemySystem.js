@@ -2,11 +2,15 @@
 // EnemySystem — orchestrateur des ennemis
 // B.1 : spawn par vague
 // B.2 : anchors MindAR pour spawn/organes — positions landmark réelles
+// E.1 : ciblage des seuls organes vivants + redirection quand un organe meurt
+// E.0 : cibles = organes PROJETÉS sur la surface de la tête (HeadSurface),
+//       recalculées une fois par frame et partagées par tous les ennemis
 // ============================================================
 
 import * as THREE from 'three';
 import { Enemy } from '../entities/Enemy.js';
-import { ENEMY_TYPES } from '../config/enemyTypes.js';
+import { ARCHETYPES } from '../config/archetypes.js';
+import { resolveMau } from '../config/maux.js';
 import { ORGAN_LIST } from '../config/organs.js';
 import { BALANCE } from '../config/balance.js';
 
@@ -16,19 +20,24 @@ const _localPos = new THREE.Vector3();
 export class EnemySystem extends EventTarget {
   /**
    * @param {THREE.Group}    opts.parentGroup   faceAnchor.group (parent des ennemis)
-   * @param {THREE.Object3D} opts.headOccluder  Mesh tête pour surface clamping
+   * @param {import('../utils/HeadSurface.js').HeadSurface} opts.surface  Surface de la tête (E.0)
    * @param {object}         opts.organAnchors  { [id]: { anchor, config } }
    * @param {Array}          opts.spawnAnchors  [{ anchor, config }]
+   * @param {Function}       [opts.isOrganAlive] (organId) => boolean — E.1
    */
   /** Dégâts/seconde infligés à un organe par ennemi au contact (lu depuis balance.js) */
   static get DAMAGE_PER_SECOND() { return BALANCE.enemyDamagePerSecond; }
 
-  constructor({ parentGroup, headOccluder, organAnchors, spawnAnchors }) {
+  constructor({ parentGroup, surface, organAnchors, spawnAnchors, isOrganAlive = () => true }) {
     super();
     this.parentGroup  = parentGroup;
-    this.headOccluder = headOccluder;
+    this.surface      = surface;
     this.organAnchors = organAnchors;
     this.spawnAnchors = spawnAnchors;
+    this.isOrganAlive = isOrganAlive;
+
+    /** E.0 : { [organId]: { point, normal } } — organe posé sur la surface, mis à jour chaque frame */
+    this.organTargets = {};
 
     this.enemies      = [];
     this._spawnCursor = 0;
@@ -62,10 +71,12 @@ export class EnemySystem extends EventTarget {
 
   async _runWave(waveConfig) {
     for (const group of waveConfig.spawner) {
-      const typeDef = ENEMY_TYPES[group.type];
-      if (!typeDef) { console.warn('[BMAD] Type inconnu:', group.type); continue; }
+      // E.2 : `maux` (mau du bestiaire) ou `type` (archétype → mau par défaut)
+      const mau = resolveMau(group.maux ?? group.type);
+      const typeDef = mau && ARCHETYPES[mau.archetype];
+      if (!typeDef) { console.warn('[BMAD] Mau inconnu:', group.maux ?? group.type); continue; }
       for (let i = 0; i < group.count; i++) {
-        this.spawn(typeDef);
+        this.spawn(typeDef, mau);
         // Délai inter-spawn pause-aware : on n'avance pas tant que le jeu est en pause
         await this._pauseableWait(group.delay * 1000);
       }
@@ -89,30 +100,87 @@ export class EnemySystem extends EventTarget {
   // Spawn
   // -------------------------------------------------------
 
-  spawn(typeDef) {
+  spawn(typeDef, mau = null) {
+    // E.1 : organe cible aléatoire parmi les organes VIVANTS uniquement
+    const living = this._livingOrganIds();
+    if (living.length === 0) return null; // plus rien à attaquer (fin de partie)
+    const organId = living[Math.floor(Math.random() * living.length)];
+
     // Sélectionne le spawn anchor suivant (cycle)
     const spawnEntry = this.spawnAnchors[this._spawnCursor % this.spawnAnchors.length];
     this._spawnCursor++;
 
-    // Organe cible aléatoire
-    const organId     = ORGAN_LIST[Math.floor(Math.random() * ORGAN_LIST.length)].id;
-    const organEntry  = this.organAnchors[organId];
-
     // Position de spawn = world pos de l'anchor landmark → local parentGroup
     const spawnPos = this._anchorWorldToLocal(spawnEntry.anchor);
 
-    // Fonction dynamique : retourne la position courante de l'organe en local parentGroup
-    // (appelée à chaque frame par Enemy.updateMovement — toujours à jour)
-    const getTargetPos = () => this._anchorWorldToLocal(organEntry.anchor);
-
-    // stopDistance = damageRadius de l'organe : l'ennemi s'arrête AVANT d'atteindre
-    // la surface de l'organe (landmark légèrement en profondeur du headOccluder)
-    const stopDistance = organEntry.config.damageRadius ?? 0.06;
-
-    const enemy = new Enemy(typeDef, spawnPos, getTargetPos, stopDistance);
+    if (!this.organTargets[organId]) this.refreshOrganTargets();
+    const { getTarget, stopDistance } = this._targetFor(organId);
+    const enemy = new Enemy(typeDef, spawnPos, getTarget, stopDistance, organId, this.surface, mau);
     this.parentGroup.add(enemy.mesh);
     this.enemies.push(enemy);
     return enemy;
+  }
+
+  /**
+   * E.1 : redirige vers l'organe vivant le plus proche tous les ennemis
+   * qui visaient `deadOrganId`. Appelé par GameManager quand un organe meurt.
+   * @returns {number} nombre d'ennemis redirigés
+   */
+  retargetFrom(deadOrganId) {
+    const living = this._livingOrganIds();
+    if (living.length === 0) return 0;
+
+    let count = 0;
+    for (const e of this.enemies) {
+      if (!e.alive || e.targetOrganId !== deadOrganId) continue;
+
+      let bestId = null;
+      let bestDist = Infinity;
+      for (const id of living) {
+        const d = e.groundPos.distanceTo(this._organPoint(id));
+        if (d < bestDist) { bestDist = d; bestId = id; }
+      }
+      const { getTarget, stopDistance } = this._targetFor(bestId);
+      e.setTarget(bestId, getTarget, stopDistance);
+      count++;
+    }
+    return count;
+  }
+
+  /** IDs des organes vivants (dans l'ordre de ORGAN_LIST). */
+  _livingOrganIds() {
+    return ORGAN_LIST
+      .map(o => o.id)
+      .filter(id => this.organAnchors[id] && this.isOrganAlive(id));
+  }
+
+  /** Fonction de cible + distance d'arrêt pour viser un organe. */
+  _targetFor(organId) {
+    const organEntry = this.organAnchors[organId];
+    return {
+      // Cible dynamique : l'organe posé sur la surface (mis à jour chaque frame)
+      getTarget: () => this.organTargets[organId],
+      // stopDistance = damageRadius : l'ennemi s'arrête dans la zone de dégâts
+      stopDistance: (organEntry.config.damageRadius ?? 0.06) * 0.8,
+    };
+  }
+
+  /** Point de surface d'un organe (ou position brute du landmark en secours). */
+  _organPoint(organId) {
+    return this.organTargets[organId]?.point ?? this._anchorWorldToLocal(this.organAnchors[organId].anchor);
+  }
+
+  /**
+   * E.0 : pose chaque organe sur la surface de la tête.
+   * Les landmarks MindAR peuvent être un peu dans ou devant le HeadOccluder :
+   * on prend le point de peau sur la même droite depuis le centre de la tête.
+   */
+  refreshOrganTargets() {
+    for (const [id, { anchor }] of Object.entries(this.organAnchors)) {
+      const raw = this._anchorWorldToLocal(anchor);
+      const t = this.organTargets[id] ??= { point: new THREE.Vector3(), normal: new THREE.Vector3(0, 0, 1) };
+      if (!this.surface?.project(raw, t)) t.point.copy(raw);
+    }
   }
 
   /** Convertit la world position d'un anchor en espace local de parentGroup. */
@@ -131,10 +199,12 @@ export class EnemySystem extends EventTarget {
     // dt de mouvement scalé par le multiplicateur — les dégâts restent en temps réel
     const moveDt = dt * this._speedMult;
 
+    this.refreshOrganTargets();
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e.alive) { this._collectDead(e, i); continue; }
-      e.updateMovement(moveDt, this.headOccluder, this.parentGroup);
+      e.updateMovement(moveDt);
 
       // C.3 : si l'ennemi est dans la zone de dommages d'un organe → dégâts (temps réel)
       if (this.onOrganDamage) this._checkOrganDamage(e, dt);
@@ -143,14 +213,12 @@ export class EnemySystem extends EventTarget {
 
   /** Vérifie si l'ennemi est à portée de dommages d'un organe vital. */
   _checkOrganDamage(enemy, dt) {
-    const ePos = enemy.mesh.position;
-    for (const [organId, { anchor, config }] of Object.entries(this.organAnchors)) {
-      // Organe en espace local (même référentiel que l'ennemi)
-      anchor.group.getWorldPosition(_worldPos);
-      _localPos.copy(_worldPos);
-      this.parentGroup.worldToLocal(_localPos);
+    const ePos = enemy.groundPos;
+    for (const [organId, { config }] of Object.entries(this.organAnchors)) {
+      if (!this.isOrganAlive(organId)) continue; // E.1 : un organe éteint ne prend plus de dégâts
 
-      if (ePos.distanceTo(_localPos) < config.damageRadius) {
+      // E.0 : distance au point de peau de l'organe (même référentiel que l'ennemi)
+      if (ePos.distanceTo(this._organPoint(organId)) < config.damageRadius) {
         this.onOrganDamage(organId, EnemySystem.DAMAGE_PER_SECOND * dt);
         break; // un seul organe ciblé par ennemi par frame
       }
@@ -221,6 +289,11 @@ export class EnemySystem extends EventTarget {
       }
     };
     requestAnimationFrame(animate);
+  }
+
+  /** Reconstruit le dessin de chaque mau (changement de rendu à plat / face caméra). */
+  refreshVisuals() {
+    for (const e of this.enemies) if (e.alive) e.rebuildVisual();
   }
 
   get aliveCount() { return this.enemies.length; }

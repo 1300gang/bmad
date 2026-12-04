@@ -28,24 +28,36 @@ export class AudioSystem {
   }
 
   // -------------------------------------------------------
-  // Sons de tour
+  // Sons des talismans (E.3) — un son par fonction
   // -------------------------------------------------------
 
-  playLaser() {
-    // Bip haute fréquence court — sfx laser
-    this._tone({ freq: 900, type: 'sine',     attack: 0.005, sustain: 0.04, release: 0.05, gain: 0.18 });
+  /** Épine : tir — petit pincement clair */
+  playAttack() {
+    this._tone({ freq: 1180, type: 'triangle', attack: 0.003, sustain: 0.03, release: 0.06, gain: 0.16, freqEnd: 820 });
   }
 
-  playMissile() {
-    // Grondement bas + chute — sfx missile
-    this._tone({ freq: 140, type: 'sawtooth', attack: 0.01,  sustain: 0.08, release: 0.10, gain: 0.22 });
-    this._tone({ freq: 80,  type: 'sine',     attack: 0.01,  sustain: 0.12, release: 0.08, gain: 0.15, freqEnd: 40 });
+  /** Ancre : un mau entre dans l'aura — ondulation grave et lente */
+  playSlow() {
+    this._tone({ freq: 210, type: 'sine', attack: 0.06, sustain: 0.18, release: 0.3, gain: 0.2, freqEnd: 120 });
+    this._tone({ freq: 315, type: 'sine', attack: 0.08, sustain: 0.12, release: 0.3, gain: 0.08, freqEnd: 180 });
   }
 
-  playTesla() {
-    // Arc électrique — sfx tesla
-    this._noise({ duration: 0.12, filterFreq: 3000, gain: 0.20 });
-    this._tone({ freq: 400, type: 'square',   attack: 0.002, sustain: 0.06, release: 0.06, gain: 0.10 });
+  /** Éventail : impulsion — souffle qui part */
+  playPush() {
+    this._noise({ duration: 0.22, filterFreq: 1400, gain: 0.22 });
+    this._tone({ freq: 160, type: 'sine', attack: 0.005, sustain: 0.05, release: 0.15, gain: 0.2, freqEnd: 420 });
+  }
+
+  /** Égide : le bouclier encaisse — tintement de verre */
+  playShieldHit() {
+    this._tone({ freq: 1568, type: 'sine', attack: 0.002, sustain: 0.02, release: 0.18, gain: 0.12 });
+    this._tone({ freq: 2093, type: 'sine', attack: 0.002, sustain: 0.01, release: 0.14, gain: 0.06 });
+  }
+
+  /** Égide : le bouclier cède — éclat qui retombe */
+  playShieldBreak() {
+    this._noise({ duration: 0.25, filterFreq: 4200, gain: 0.18 });
+    this._tone({ freq: 980, type: 'triangle', attack: 0.002, sustain: 0.05, release: 0.25, gain: 0.14, freqEnd: 260 });
   }
 
   // -------------------------------------------------------
@@ -67,7 +79,7 @@ export class AudioSystem {
     this._tone({ freq: 660, type: 'sine',     attack: 0.003, sustain: 0.015, release: 0.02, gain: 0.12 });
   }
 
-  playTowerPlaced() {
+  playTalismanPlaced() {
     // Petit fanfare ascendant
     this._tone({ freq: 440, type: 'sine',     attack: 0.005, sustain: 0.06, release: 0.05, gain: 0.15 });
     this._tone({ freq: 550, type: 'sine',     attack: 0.005, sustain: 0.06, release: 0.05, gain: 0.15, delay: 0.07 });

@@ -34,15 +34,16 @@
   <!-- Flash overlay — éclat rouge rapide sur coup d'organe (juice) -->
   <div id="flash-overlay" class="flash-overlay"></div>
 
-  <!-- Blindness overlay — vignette + blur en fonction des dégâts aux yeux (D.1) -->
-  <div id="blindness-overlay" class="blindness-overlay"></div>
+  <!-- E.4 : vision abîmée, une moitié d'écran par œil (remplace la cécité D.1) -->
+  <div id="eye-fx-left"  class="eye-fx"></div>
+  <div id="eye-fx-right" class="eye-fx"></div>
 
   <!-- Game Over overlay -->
   <div id="game-over" class="game-over hidden">
     <div class="game-over-panel">
       <div class="game-over-skull">💀</div>
       <h2>GAME OVER</h2>
-      <p id="game-over-msg">Un organe vital a été détruit.</p>
+      <p id="game-over-msg">Tous tes organes ont été détruits.</p>
       <button id="restart-btn" class="btn-primary">Rejouer</button>
     </div>
   </div>
@@ -62,6 +63,8 @@
       <div class="hud-controls">
         <button id="btn-pause" class="hud-btn" title="Pause">⏸</button>
         <button id="btn-mute"  class="hud-btn" title="Son">🔊</button>
+        <button id="btn-debug-routes" class="hud-btn" title="Routes et normales (debug)">🐞</button>
+        <button id="btn-drawing-style" class="hud-btn" title="Dessins des maux : face caméra / à plat">🪧</button>
         <span   id="hud-fps"  class="hud-fps-label">--</span>
       </div>
     </div>
@@ -89,30 +92,14 @@
       </div>
     </div>
 
-    <!-- Barre de sélection des tours — visible pendant le jeu -->
-    <div id="tower-bar" class="tower-bar">
-      <button class="tower-btn" data-type="LASER">
-        <span class="tower-btn-icon" style="color:#00ff44">⬡</span>
-        <span class="tower-btn-name">Laser</span>
-        <span class="tower-btn-cost">100g</span>
-      </button>
-      <button class="tower-btn" data-type="MISSILE">
-        <span class="tower-btn-icon" style="color:#ff8800">▲</span>
-        <span class="tower-btn-name">Missile</span>
-        <span class="tower-btn-cost">150g</span>
-      </button>
-      <button class="tower-btn" data-type="TESLA">
-        <span class="tower-btn-icon" style="color:#ffff00">◆</span>
-        <span class="tower-btn-name">Tesla</span>
-        <span class="tower-btn-cost">200g</span>
-      </button>
-    </div>
+    <!-- Barre des talismans (E.3) — boutons générés par main.js depuis src/config/talismans.js -->
+    <div id="tower-bar" class="tower-bar"></div>
 
     <!-- Barre de placement — visible uniquement en mode placement -->
     <div id="placement-bar" class="placement-bar hidden">
       <button id="placement-cancel" class="placement-cancel">✕</button>
       <span id="placement-hint" class="placement-hint">Touche ton visage</span>
-      <button id="placement-confirm" class="placement-confirm">✓ Placer</button>
+      <button id="placement-confirm" class="placement-confirm">✓ Poser</button>
     </div>
 
     <!-- Panneau de positionnement des points (spawn + organes) visible en mode debug -->
@@ -163,5 +150,151 @@
   <div id="ar-container" class="ar-container"></div>
 
   <script type="module" src="./src/main.js"></script>
+  <script>
+    // Debug : ouvrir le panneau de calibrage avec la touche "E"
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'd' || e.key === 'D') {
+        document.getElementById('calibration-panel').classList.toggle('hidden');
+        document.getElementById('pos-panel').classList.toggle('hidden');
+      }
+    });
+  </script>
+  <script>
+// ============================================================
+// debug-landmarks.js — Affiche les indices des landmarks
+// Toggle avec la touche H
+// ============================================================
+
+import * as THREE from 'three';
+
+let debugGroup = null;
+let isDebugVisible = false;
+let landmarkSprites = [];
+let mindarFaceRef = null;
+
+// Crée une texture de texte pour un sprite
+function createTextTexture(text, color = '#00ff00') {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const fontSize = 64;
+  ctx.font = `bold ${fontSize}px monospace`;
+  
+  const metrics = ctx.measureText(text);
+  canvas.width = metrics.width + 10;
+  canvas.height = fontSize + 10;
+  
+  ctx.font = `bold ${fontSize}px monospace`;
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 5, canvas.height / 2);
+  
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  return texture;
+}
+
+// Initialise le système de debug
+export function initDebugLandmarks(mindarFace) {
+  mindarFaceRef = mindarFace;
+  
+  // Groupe contenant tous les labels
+  debugGroup = new THREE.Group();
+  
+  // On crée 468 sprites (MediaPipe FaceMesh = 468 landmarks)
+  // On les cache au départ et on les met à jour chaque frame
+  for (let i = 0; i < 468; i++) {
+    const material = new THREE.SpriteMaterial({
+      map: createTextTexture(i.toString(), i < 10 ? '#ff0000' : '#00ff00'),
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.9,
+    });
+    
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(0.015, 0.015, 1); // Ajuste selon ton échelle
+    sprite.visible = false;
+    sprite.userData.landmarkIndex = i;
+    
+    landmarkSprites.push(sprite);
+    debugGroup.add(sprite);
+  }
+  
+  // Ajoute le groupe à la scène AR (attaché au faceMesh pour suivre le visage)
+  // Si ton faceMesh est accessible via mindarFace.mesh :
+  if (mindarFace.mesh) {
+    mindarFace.mesh.add(debugGroup);
+  } else {
+    // Fallback : ajoute à la scène principale
+    console.warn('mindarFace.mesh non trouvé, ajout à la scène racine');
+  }
+  
+  // Écouteur clavier
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'h' || e.key === 'H') {
+      toggleDebug();
+    }
+  });
+  
+  console.log('Debug landmarks initialisé. Appuie sur H pour afficher/masquer.');
+}
+
+// Active/désactive l'affichage
+export function toggleDebug() {
+  isDebugVisible = !isDebugVisible;
+  landmarkSprites.forEach(sprite => {
+    sprite.visible = isDebugVisible;
+  });
+  console.log(`Debug landmarks: ${isDebugVisible ? 'ON' : 'OFF'}`);
+}
+
+// Mets à jour les positions des sprites (à appeler dans ta boucle animate/render)
+export function updateDebugLandmarks() {
+  if (!isDebugVisible || !mindarFaceRef) return;
+  
+  // Récupère les positions des landmarks
+  // Selon ta version de MindAR, les landmarks peuvent être accessibles différemment :
+  
+  // Option A : via mindarFace.mesh.geometry.attributes.position (Three.js BufferGeometry)
+  const mesh = mindarFaceRef.mesh;
+  if (mesh && mesh.geometry && mesh.geometry.attributes.position) {
+    const positions = mesh.geometry.attributes.position.array;
+    
+    for (let i = 0; i < 468; i++) {
+      const sprite = landmarkSprites[i];
+      if (i * 3 + 2 < positions.length) {
+        sprite.position.set(
+          positions[i * 3],
+          positions[i * 3 + 1],
+          positions[i * 3 + 2]
+        );
+      }
+    }
+  }
+  
+  // Option B (si tu utilises MediaPipe directement) :
+  // const landmarks = mindarFaceRef.landmarks; // ou results.multiFaceLandmarks[0]
+  // if (landmarks) {
+  //   for (let i = 0; i < landmarks.length; i++) {
+  //     const { x, y, z } = landmarks[i];
+  //     // Convertir selon ton système de coordonnées
+  //     landmarkSprites[i].position.set(x, y, z);
+  //   }
+  // }
+}
+
+// Nettoyage
+export function disposeDebugLandmarks() {
+  landmarkSprites.forEach(sprite => {
+    sprite.material.map.dispose();
+    sprite.material.dispose();
+  });
+  landmarkSprites = [];
+  if (debugGroup && debugGroup.parent) {
+    debugGroup.parent.remove(debugGroup);
+  }
+}
+  </script>
 </body>
+
 </html>

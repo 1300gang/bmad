@@ -20,13 +20,13 @@ export const ORGANS = {
   LEFT_EYE: {
     id: 'LEFT_EYE',
     label: 'Œil gauche',
-    landmarkIndex: 116,
+    landmarkIndex: 145,
     ...BALANCE.organs.LEFT_EYE,
   },
   RIGHT_EYE: {
     id: 'RIGHT_EYE',
     label: 'Œil droit',
-    landmarkIndex: 345,
+    landmarkIndex: 374,
     ...BALANCE.organs.RIGHT_EYE,
   },
   NOSE: {

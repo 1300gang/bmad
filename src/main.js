@@ -8,6 +8,7 @@
 // ============================================================
 
 import { GameManager } from './core/GameManager.js';
+import { TALISMAN_LIST, METALS } from './config/talismans.js';
 
 // --- Récupère les éléments du DOM (déclarés dans index.html) ---
 const overlay     = document.getElementById('overlay');
@@ -45,7 +46,7 @@ startBtn.addEventListener('click', async () => {
     startFpsCounter();
     setupCalibrationPanel();
     setupPositioningPanel();
-    setupTowerUI();
+    setupTalismanUI();
     setupOrganUI();
     setupHUD();
   } catch (err) {
@@ -241,85 +242,111 @@ function setupCalibrationPanel() {
   });
 }
 
-// --- UI des tours (C.1) ---
-function setupTowerUI() {
-  const towerBar       = document.getElementById('tower-bar');
+// --- UI des talismans (C.1, E.3) ---
+
+const hex = (c) => '#' + c.toString(16).padStart(6, '0');
+
+/** Petite icône SVG du bijou (même forme et mêmes couleurs que sur le visage). */
+function talismanIcon(def) {
+  const m = METALS[def.look.metal] ?? METALS.gold;
+  const fill = hex(m.fill), rim = hex(m.rim), pearl = hex(def.fxColor);
+  const st = `fill="${fill}" stroke="${rim}" stroke-width="1.6" stroke-linejoin="round"`;
+  let body = '';
+  switch (def.look.shape) {
+    case 'thorn':
+      body = `<path ${st} d="M12 1.5 L14.6 9.4 L22.5 12 L14.6 14.6 L12 22.5 L9.4 14.6 L1.5 12 L9.4 9.4 Z"/>`;
+      break;
+    case 'ripple':
+      body = `<circle cx="12" cy="12" r="9.2" fill="none" stroke="${rim}" stroke-width="4"/><circle cx="12" cy="12" r="9.2" fill="none" stroke="${fill}" stroke-width="2.2"/>`
+           + `<circle cx="12" cy="12" r="5" fill="none" stroke="${rim}" stroke-width="3.4"/><circle cx="12" cy="12" r="5" fill="none" stroke="${fill}" stroke-width="1.8"/>`;
+      break;
+    case 'fan':
+      body = [-2, -1, 0, 1, 2].map(i => `<path ${st} transform="rotate(${i * 24} 12 18)" d="M11.2 18 L10.6 5 Q12 2.6 13.4 5 L12.8 18 Z"/>`).join('');
+      break;
+    case 'aegis':
+      body = `<path ${st} d="M4 4.2 Q12 3 20 4.2 L20 11 Q19.4 17.4 12 21.6 Q4.6 17.4 4 11 Z"/><path fill="none" stroke="${rim}" stroke-width="1.2" d="M7.2 7 Q12 6.3 16.8 7 L16.8 11 Q16.4 15 12 17.7 Q7.6 15 7.2 11 Z"/>`;
+      break;
+  }
+  return `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">${body}<circle cx="12" cy="12" r="2.4" fill="${pearl}" stroke="${rim}" stroke-width="0.8"/></svg>`;
+}
+
+function setupTalismanUI() {
+  const bar            = document.getElementById('tower-bar');
   const placementBar   = document.getElementById('placement-bar');
   const placementHint  = document.getElementById('placement-hint');
   const cancelBtn      = document.getElementById('placement-cancel');
   const confirmBtn     = document.getElementById('placement-confirm');
   const goldDisplay    = document.getElementById('hud-gold');
-  const towerBtns      = document.querySelectorAll('.tower-btn');
 
-  // --- Mise à jour de l'or ---
-  function refreshGold() {
-    const g = game.getGold();
-    goldDisplay.textContent = `💰 ${g}g`;
-    // Grise les boutons de tour inabordables
-    towerBtns.forEach(btn => {
-      btn.disabled = !game.canAfford(btn.dataset.type);
-    });
+  // Boutons générés depuis la config : coûts toujours à jour avec le preset de balance.js
+  bar.innerHTML = TALISMAN_LIST.map(def => `
+    <button class="tower-btn" data-type="${def.id}" title="${def.label} : ${def.verb}">
+      <span class="tower-btn-icon">${talismanIcon(def)}</span>
+      <span class="tower-btn-name">${def.label}</span>
+      <span class="tower-btn-verb">${def.verb}</span>
+      <span class="tower-btn-cost">${def.cost}g</span>
+    </button>`).join('');
+  const btns = bar.querySelectorAll('.tower-btn');
+
+  let currentHint = '';
+  const setHint = (text) => { currentHint = text; placementHint.textContent = text; };
+
+  function refreshGold(gold = game.getGold()) {
+    goldDisplay.textContent = `💰 ${gold}g`;
+    btns.forEach(btn => { btn.disabled = !game.canAfford(btn.dataset.type); });
   }
   refreshGold();
-
-  game.onGoldChange = (gold) => {
-    goldDisplay.textContent = `💰 ${gold}g`;
-    towerBtns.forEach(btn => {
-      btn.disabled = !game.canAfford(btn.dataset.type);
-    });
-  };
+  game.onGoldChange = refreshGold;
 
   // --- Mode placement actif/inactif ---
   game.onPlacementModeChange = ({ active, type }) => {
-    towerBar.classList.toggle('hidden', active);
+    bar.classList.toggle('hidden', active);
     placementBar.classList.toggle('hidden', !active);
-    if (active && type) {
-      placementHint.textContent = `${type.label} — touche ton visage`;
-    }
-    // Réinitialise la sélection visuelle des boutons
-    towerBtns.forEach(btn => btn.classList.remove('selected'));
+    if (active && type) setHint(`${type.label} (${type.verb}) — touche ton visage`);
+    btns.forEach(btn => btn.classList.remove('selected'));
+  };
+
+  // --- Aperçu : pour l'Égide, les organes protégés depuis cet emplacement ---
+  game.onPlacementPreview = ({ type, coveredLabels }) => {
+    if (type.id !== 'PROTECT') return;
+    setHint(coveredLabels.length
+      ? `${type.label} — protège : ${coveredLabels.join(', ')}`
+      : `${type.label} — aucun organe à portée ici`);
   };
 
   // --- Échec de placement ---
   game.onPlacementFailed = ({ reason }) => {
-    const msg = reason === 'not_enough_gold' ? 'Pas assez d\'or !' : 'Emplacement invalide';
-    placementHint.textContent = msg;
+    placementHint.textContent = reason === 'not_enough_gold' ? 'Pas assez d\'or !' : 'Emplacement invalide';
     setTimeout(() => {
-      if (game.towerSystem?.placementMode) {
-        placementHint.textContent = `${game.towerSystem._selectedType?.label} — touche ton visage`;
-      }
+      if (game.placementMode) placementHint.textContent = currentHint;
     }, 1500);
   };
 
-  // --- Boutons de sélection de tour ---
-  towerBtns.forEach(btn => {
+  // --- Choix d'un talisman ---
+  btns.forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const typeId = btn.dataset.type;
-      towerBtns.forEach(b => b.classList.remove('selected'));
+      btns.forEach(b => b.classList.remove('selected'));
       btn.classList.add('selected');
-      game.enterTowerPlacement(typeId);
+      game.enterTalismanPlacement(btn.dataset.type);
     });
   });
 
-  // --- Bouton Annuler ---
   cancelBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    game.cancelTowerPlacement();
+    game.cancelTalismanPlacement();
   });
 
-  // --- Bouton Placer ---
   confirmBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    game.confirmTowerPlacement();
+    game.confirmTalismanPlacement();
     refreshGold();
   });
 
-  // --- Tap sur le visage (AR canvas) : sélectionne le slot le plus proche ---
+  // --- Tap sur le visage (AR canvas) : sélectionne l'emplacement le plus proche ---
   // Le HUD est pointer-events:none, donc les taps passent vers arContainer.
-  // On filtre les touches qui viennent des boutons UI (pointer-events:auto).
   arContainer.addEventListener('pointerdown', (e) => {
-    if (!game.towerSystem?.placementMode) return;
+    if (!game.placementMode) return;
     game.handlePlacementTap(e.clientX, e.clientY);
   });
 }
@@ -334,26 +361,37 @@ function setupOrganUI() {
   const fills    = {};
   const barWraps = {};
   const icons    = {};
+  const shields  = {};
   ['LEFT_EYE', 'RIGHT_EYE', 'NOSE', 'MOUTH'].forEach(id => {
     fills[id]    = document.getElementById('hp-'   + id);
     barWraps[id] = document.getElementById('bar-'  + id);
     icons[id]    = document.getElementById('icon-' + id);
+    // E.3 : fine barre de bouclier (Égide) sous la barre de vie
+    const sh = document.createElement('div');
+    sh.className = 'shield-bar hidden';
+    sh.innerHTML = '<div class="shield-bar-fill"></div>';
+    barWraps[id]?.after(sh);
+    shields[id] = sh;
   });
 
-  /** Met à jour les 4 barres de vie en fonction des HP courants */
+  /** Met à jour les 4 barres de vie (et de bouclier) */
   function updateBars(organs) {
-    for (const [id, { hp, maxHp }] of Object.entries(organs)) {
+    for (const [id, { hp, maxHp, shield = 0, shieldMax = 0 }] of Object.entries(organs)) {
       const fill = fills[id];
       if (!fill) continue;
+      const sh = shields[id];
+      sh.classList.toggle('hidden', !(shieldMax > 0));
+      if (shieldMax > 0) sh.firstChild.style.width = (100 * shield / shieldMax) + '%';
       const pct = Math.max(0, hp / maxHp) * 100;
       fill.style.width = pct + '%';
+      // E.1 : organe éteint → icône grisée (la partie continue)
+      icons[id]?.classList.toggle('organ-icon-dead', hp <= 0);
       if (pct > 60)      fill.style.backgroundColor = '#00e060';
       else if (pct > 30) fill.style.backgroundColor = '#ff9900';
       else               fill.style.backgroundColor = '#ff3030';
     }
   }
 
-  const blindnessOverlay = document.getElementById('blindness-overlay');
   const flashOverlay     = document.getElementById('flash-overlay');
 
   // ---- Helpers de feedback visuel (juice) ----
@@ -390,46 +428,8 @@ function setupOrganUI() {
     }));
   }
 
-  /**
-   * Met à jour l'overlay de cécité (vignette + blur) selon les HP des yeux.
-   * @param {number} eyePct  0.0 (aveugle) → 1.0 (parfait)
-   */
-  function updateBlindness(eyePct) {
-    if (eyePct >= 0.76) {
-      // Aucun effet — yeux en bonne santé
-      blindnessOverlay.style.background = 'transparent';
-      blindnessOverlay.style.backdropFilter = 'none';
-      blindnessOverlay.style.webkitBackdropFilter = 'none';
-      return;
-    }
-
-    // t : 0 (76 % HP) → 1 (0 % HP)
-    const t = 1 - eyePct / 0.76;
-
-    if (eyePct <= 0) {
-      // Cécité totale — teinte rouge + max blur
-      blindnessOverlay.style.background = 'rgba(90, 0, 0, 0.45)';
-      blindnessOverlay.style.backdropFilter = 'blur(12px)';
-      blindnessOverlay.style.webkitBackdropFilter = 'blur(12px)';
-      return;
-    }
-
-    // Vignette : gradient radial, de transparent au centre vers noir sur les bords
-    const edgeOpacity = (t * 0.85).toFixed(2);
-    const centerDark  = (Math.max(0, t - 0.5) * 0.4).toFixed(2);
-    const blurPx      = (t * 9).toFixed(1);
-
-    blindnessOverlay.style.background =
-      `radial-gradient(ellipse at center,
-        rgba(0,0,0,${centerDark}) 0%,
-        rgba(0,0,0,${edgeOpacity}) 100%)`;
-    blindnessOverlay.style.backdropFilter        = `blur(${blurPx}px)`;
-    blindnessOverlay.style.webkitBackdropFilter  = `blur(${blurPx}px)`;
-  }
-
   // Initialise les barres à 100 % dès que le jeu démarre
   updateBars(game.getOrgans());
-  updateBlindness(1.0);
 
   // Feedback immédiat sur coup (non throttlé) — flash visuel
   game.onOrganHit = (organId) => {
@@ -439,18 +439,15 @@ function setupOrganUI() {
   };
 
   // Mise à jour pendant le jeu (throttlée dans GameManager ~10×/s)
-  game.onOrganHealthChange = (organs) => {
-    updateBars(organs);
+  // (E.4 : les malus des yeux, de la bouche et du nez sont gérés par OrganFxSystem)
+  game.onOrganHealthChange = (organs) => updateBars(organs);
 
-    // Calcule la santé moyenne des deux yeux
-    const lPct = (organs.LEFT_EYE?.hp  ?? 30) / (organs.LEFT_EYE?.maxHp  ?? 30);
-    const rPct = (organs.RIGHT_EYE?.hp ?? 30) / (organs.RIGHT_EYE?.maxHp ?? 30);
-    updateBlindness((lPct + rPct) / 2);
-  };
-
-  // Game Over
-  game.onGameOver = (organLabel) => {
-    gameOverMsg.textContent = `${organLabel} a été détruit — la partie est terminée.`;
+  // Game Over (E.1) — seulement quand tous les organes sont détruits
+  game.onGameOver = (deadLabels) => {
+    const order = deadLabels.length > 1
+      ? `${deadLabels.slice(0, -1).join(', ')}, puis ${deadLabels.at(-1)}`
+      : (deadLabels[0] ?? '');
+    gameOverMsg.textContent = `Tous tes organes ont été détruits : ${order}.`;
     gameOverEl.classList.remove('hidden');
   };
 
@@ -484,6 +481,28 @@ function setupHUD() {
       game.pause();
       pauseBtn.textContent = '▶';
     }
+  });
+
+  // ---- E.0 : bouton debug routes + normales (utilisable sur téléphone) ----
+  const debugRoutesBtn = document.getElementById('btn-debug-routes');
+  debugRoutesBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const on = game.toggleRouteDebug();
+    debugRoutesBtn.classList.toggle('hud-btn-active', on);
+  });
+
+  // ---- Rendu des maux rampants : face caméra (actif) / à plat ----
+  const drawingStyleBtn = document.getElementById('btn-drawing-style');
+  const syncDrawingStyleBtn = () =>
+    drawingStyleBtn?.classList.toggle('hud-btn-active', game.drawingStyle === 'billboard');
+  syncDrawingStyleBtn();
+  drawingStyleBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    game.toggleDrawingStyle();
+    syncDrawingStyleBtn();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'b' || e.key === 'B') syncDrawingStyleBtn(); // la touche B est gérée par GameManager
   });
 
   // ---- Bouton Mute / Son ----
