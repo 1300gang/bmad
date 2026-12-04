@@ -107,6 +107,8 @@ export class GameManager {
     // --- E.5 : niveau en cours ---
     /** @type {import('../levels/levelFormat.js').Level | null} */
     this.level = null;
+    /** F.5 / G.1 : remplacer les maux par défaut par les maux « en jeu » (niveaux du jeu). Mis avant setLevel / switchLevel. */
+    this.swapDefaults = true;
     /** Vague courante, 0 = première : celle qu'on prépare, qui se joue ou qui vient de finir */
     this.waveIndex = 0;
     /** 'idle' | 'story' | 'prep' | 'wave' | 'victory' | 'gameover' */
@@ -242,6 +244,7 @@ export class GameManager {
       spawnAnchors:  this.spawnAnchors,
       isOrganAlive:  (id) => this.economySystem.isOrganAlive(id),
       camera:        this.camera,   // F.4 : les roues 3D se tournent vers elle
+      swapDefaults:  this.swapDefaults, // G.1 : maux « en jeu » seulement dans les niveaux du jeu
     });
 
     this.enemySystem.addEventListener('enemyKilled', (e) => {

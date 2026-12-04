@@ -53,12 +53,24 @@
         <h2 class="menu-heading">Jouer</h2>
         <p id="overlay-msg" class="menu-hint">Choisis un niveau. La caméra sera demandée au lancement.</p>
         <div id="level-list" class="level-list"></div>
+
+        <!-- G.5 : niveaux reçus d'un proche (fichier .ftd.json), toujours ouvrables -->
+        <h3 class="menu-subheading">Niveaux reçus</h3>
+        <p id="received-status" class="scan-status hidden"></p>
+        <div id="received-list" class="level-list"></div>
+        <button id="receive-btn" class="btn-secondary">📥 Ouvrir un niveau reçu</button>
+        <input id="receive-file" type="file" accept=".json,application/json" hidden />
       </section>
 
       <!-- F.0 : Créer — le bestiaire (maux dessinés, gardés sur l'appareil) -->
       <section id="menu-bestiary" class="menu-view hidden">
         <button class="menu-back" data-view="home">← Menu</button>
         <h2 class="menu-heading">Créer</h2>
+        <!-- G.0 : deux onglets, les maux (bestiaire) et les niveaux -->
+        <div class="create-tabs" role="tablist">
+          <button class="create-tab create-tab-active" data-tab="create" role="tab" aria-selected="true">🐜 Mes maux</button>
+          <button class="create-tab" data-tab="mylevels" role="tab" aria-selected="false">📜 Mes niveaux</button>
+        </div>
         <p class="menu-hint">Dessine tes maux sur la feuille, scanne-la : ils viendront marcher sur ton visage.</p>
         <div class="create-actions">
           <!-- F.1 : feuille A4 à imprimer, 4 QR codes aux coins -->
@@ -120,12 +132,67 @@
         <button id="mau-delete" class="btn-secondary btn-danger">🗑 Supprimer</button>
       </section>
 
-      <!-- Partager : débloqué, mais pour plus tard (phase 3) -->
-      <section id="menu-soon" class="menu-view hidden">
+      <!-- G.0 : Créer — mes niveaux -->
+      <section id="menu-mylevels" class="menu-view hidden">
         <button class="menu-back" data-view="home">← Menu</button>
-        <h2 id="soon-title" class="menu-heading"></h2>
-        <p id="soon-text" class="menu-hint"></p>
-        <p class="menu-soon-badge">Bientôt</p>
+        <h2 class="menu-heading">Créer</h2>
+        <div class="create-tabs" role="tablist">
+          <button class="create-tab" data-tab="create" role="tab" aria-selected="false">🐜 Mes maux</button>
+          <button class="create-tab create-tab-active" data-tab="mylevels" role="tab" aria-selected="true">📜 Mes niveaux</button>
+        </div>
+        <p class="menu-hint">Compose les vagues avec tes maux, écris le récit, puis traverse ton niveau sur ton visage pour pouvoir le partager.</p>
+        <button id="mylevels-new" class="btn-primary">＋ Nouveau niveau</button>
+        <div id="mylevels-empty" class="bestiary-empty">
+          <p><b>Tu n'as pas encore créé de niveau.</b></p>
+          <ol>
+            <li>Compose les vagues : quels maux, combien, à quel rythme.</li>
+            <li>Raconte : un texte d'ouverture, des textes entre les vagues, une fin.</li>
+            <li>Traverse-le sur ton visage : gagné, il peut être partagé.</li>
+          </ol>
+        </div>
+        <div id="mylevels-list" class="level-list mylevels-list"></div>
+        <p id="mylevels-storage" class="menu-storage hidden">Ce navigateur ne garde rien (navigation privée ?) : tes niveaux seront perdus en fermant la page.</p>
+      </section>
+
+      <!-- G.1 / G.2 : éditeur d'un niveau — se lit comme il se joue -->
+      <section id="menu-editor" class="menu-view hidden">
+        <button id="editor-back" class="menu-back">← Mes niveaux</button>
+        <label class="field">
+          <span>Titre</span>
+          <input id="ed-title" type="text" autocomplete="off" placeholder="Le titre de ton niveau" />
+        </label>
+        <label class="field">
+          <span>Signature (facultatif)</span>
+          <input id="ed-author" type="text" autocomplete="off" placeholder="Un niveau de…" />
+        </label>
+        <div class="field">
+          <span>Or de départ</span>
+          <div class="ed-gold">
+            <span class="ed-stepper">
+              <button id="ed-gold-minus" class="ed-step" aria-label="Moins d'or">−</button>
+              <b id="ed-gold">400</b>
+              <button id="ed-gold-plus" class="ed-step" aria-label="Plus d'or">+</button>
+            </span>
+            <small id="ed-gold-hint" class="ed-hint"></small>
+          </div>
+        </div>
+        <!-- Ouverture → Vague 1 → texte → Vague 2 → … → Fin (rempli par LevelEditorUI.js) -->
+        <div id="ed-script" class="ed-script"></div>
+        <p id="ed-status" class="ed-status"></p>
+        <button id="ed-play" class="btn-primary">▶ Traverser mon niveau</button>
+        <button id="ed-send" class="btn-secondary hidden">📤 Envoyer ce niveau</button>
+        <button id="ed-delete" class="btn-secondary btn-danger">🗑 Supprimer le niveau</button>
+      </section>
+
+      <!-- G.4 : Partager — envoyer un niveau traversé, ouvrir un niveau reçu -->
+      <section id="menu-send" class="menu-view hidden">
+        <button class="menu-back" data-view="home">← Menu</button>
+        <h2 class="menu-heading">Partager</h2>
+        <p class="menu-hint">Envoie un niveau que tu as traversé. Seul le niveau part : ses règles, ses textes et les dessins de ses maux. Jamais ton visage.</p>
+        <p id="send-status" class="scan-status hidden"></p>
+        <div id="send-list" class="level-list"></div>
+        <p id="send-empty" class="menu-hint hidden">Crée un niveau dans Créer → Mes niveaux, puis traverse-le : il apparaîtra ici.</p>
+        <button id="send-receive" class="btn-secondary">📥 Ouvrir un niveau reçu</button>
       </section>
 
       <p id="error-msg" class="error hidden"></p>

@@ -4,7 +4,7 @@
 // Clé `ftd.progress.v1` → { levelsWon: string[], createUnlocked, shareUnlocked }
 //   - un niveau se débloque quand le précédent est gagné ;
 //   - Créer se débloque à la première victoire ;
-//   - Partager, quand un niveau créé par le joueur a été terminé (phase 3).
+//   - Partager, quand un niveau créé par le joueur a été traversé (G.3).
 //
 // localStorage dans des try/catch : en navigation privée (ou stockage plein),
 // le jeu marche quand même, la progression dure jusqu'au rechargement.
@@ -66,6 +66,17 @@ export class Progress {
 
   get createUnlocked() { return this.unlockAll || this.data.createUnlocked; }
   get shareUnlocked()  { return this.unlockAll || this.data.shareUnlocked; }
+
+  /**
+   * G.3 : un niveau créé par le joueur vient d'être traversé → Partager.
+   * @returns {boolean} true si Partager vient de se débloquer
+   */
+  unlockShare() {
+    if (this.data.shareUnlocked) return false;
+    this.data.shareUnlocked = true;
+    this._save();
+    return !this.unlockAll;
+  }
 
   /**
    * Victoire : enregistre le niveau et dit ce qui vient de se débloquer.

@@ -10,6 +10,7 @@
 //   version: 1,                        // version du format (obligatoire)
 //   id: 'level-01',                    // identifiant unique
 //   title: 'Les premières fourmis',
+//   author: 'Lou',                     // (facultatif, G.2) signature du créateur
 //   startingGold: 350,                 // or de départ
 //   story: {                           // textes de récit, tous facultatifs
 //     intro: 'Ça a commencé…',         //   avant la première vague
@@ -22,8 +23,9 @@
 // }
 //
 // Groupe d'une vague (les groupes passent l'un après l'autre) :
-//   maux  : phase 1 = un archétype ('ANT' | 'BEETLE' | 'FLY') ;
-//           phase 2 = l'identifiant d'un mau du bestiaire
+//   maux  : phase 1 = un archétype ('ANT' | 'BEETLE' | 'FLY' | 'HORNET') ;
+//           phase 2 = l'identifiant d'un mau du bestiaire ;
+//           phase 3 = celui d'un mal d'un niveau reçu (G.5)
 //   count : nombre de maux du groupe
 //   delay : secondes entre deux apparitions dans le groupe
 //   wait  : (facultatif) secondes d'attente avant le groupe
@@ -42,6 +44,7 @@ export const LEVEL_FORMAT_VERSION = 1;
 export const LEVEL_LIMITS = {
   idLength:    64,
   titleLength: 80,
+  authorLength: 40,
   textLength:  2000,
   gold:        100000,
   waves:       50,
@@ -70,6 +73,7 @@ export const LEVEL_LIMITS = {
  * @property {number} version
  * @property {string} id
  * @property {string} title
+ * @property {string} [author]                     Signature (G.2)
  * @property {number} startingGold
  * @property {LevelStory} [story]
  * @property {Wave[]} waves
@@ -99,6 +103,9 @@ export function validateLevel(level, { isKnownMau = null } = {}) {
   }
   if (typeof level.title !== 'string' || !level.title.trim() || level.title.length > L.titleLength) {
     err(`title : texte non vide de ${L.titleLength} caractères au plus.`);
+  }
+  if (level.author !== undefined && (typeof level.author !== 'string' || level.author.length > L.authorLength)) {
+    err(`author : texte de ${L.authorLength} caractères au plus.`);
   }
   if (!Number.isInteger(level.startingGold) || !isNumberIn(level.startingGold, 0, L.gold)) {
     err(`startingGold : entier entre 0 et ${L.gold}.`);

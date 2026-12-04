@@ -9,10 +9,13 @@
 //           avec son propre dessin (image transparente), ses options,
 //           son nom et son récit. L'archétype est DÉDUIT des options :
 //           Déplacement (au sol / en l'air) + Corps (léger / lourd).
+// Phase 3 : les niveaux reçus (G.5) apportent leurs maux dessinés, gardés
+//           à part du bestiaire (src/core/LevelStores.js).
 // ============================================================
 
 import { ARCHETYPES } from './archetypes.js';
 import { Bestiary } from '../core/Bestiary.js';
+import { Received } from '../core/LevelStores.js';
 
 /**
  * @typedef {object} MauOptions  Choix de la fiche du mal (F.3, F.4)
@@ -32,6 +35,10 @@ import { Bestiary } from '../core/Bestiary.js';
  * @property {boolean} [inGame]       F.5 : remplace le dessin de son archétype dans les niveaux
  * @property {object|null} [source]   F.2 : { sheet, card, group, mm: { w, h } }
  */
+
+/** Longueur du nom et de la phrase d'un mal (fiche F.3, niveaux reçus G.5). */
+export const MAU_NAME_MAX  = 40;
+export const MAU_STORY_MAX = 200;
 
 /** Menus de la fiche du mal (F.3) : valeur → libellé. */
 export const MOVE_OPTIONS = {
@@ -91,21 +98,28 @@ export const DEFAULT_MAUX = Object.fromEntries(
 );
 
 /**
- * Accepte un identifiant (archétype, mau par défaut ou mal du bestiaire) ou un objet Mau.
+ * Accepte un identifiant (archétype, mau par défaut, mal du bestiaire ou
+ * mal d'un niveau reçu) ou un objet Mau.
  * @returns {Mau|null}
  */
 export function resolveMau(ref) {
   if (!ref) return null;
-  if (typeof ref === 'string') return DEFAULT_MAUX[ref] ?? Bestiary.get(ref) ?? null;
+  if (typeof ref === 'string') {
+    // Object.hasOwn : un niveau reçu qui citerait « constructor » ne trouve rien
+    if (Object.hasOwn(DEFAULT_MAUX, ref)) return DEFAULT_MAUX[ref];
+    return Bestiary.get(ref) ?? Received.getMau(ref) ?? null;
+  }
   return ARCHETYPES[ref.archetype] ? ref : null;
 }
 
 /** Mau par défaut d'un archétype (pas un mal du joueur). */
-export function isDefaultMau(mau) { return !!mau && DEFAULT_MAUX[mau.id] === mau; }
+export function isDefaultMau(mau) { return !!mau && Object.hasOwn(DEFAULT_MAUX, mau.id) && DEFAULT_MAUX[mau.id] === mau; }
 
 /**
  * F.5 : mau qui apparaît vraiment. Un mau par défaut est remplacé par un mal
  * du bestiaire « en jeu » de son archétype, tiré au hasard ; sinon il reste.
+ * Seulement dans les niveaux du jeu (G.1 : un niveau créé ou reçu montre
+ * exactement les maux que son créateur a choisis).
  */
 export function pickPlayed(mau, rand = Math.random) {
   if (!isDefaultMau(mau)) return mau;

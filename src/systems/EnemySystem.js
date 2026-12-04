@@ -31,12 +31,15 @@ export class EnemySystem extends EventTarget {
    * @param {object}         opts.organAnchors  { [id]: { anchor, config } }
    * @param {Array}          opts.spawnAnchors  [{ anchor, config }]
    * @param {Function}       [opts.isOrganAlive] (organId) => boolean — E.1
+   * @param {boolean}        [opts.swapDefaults] F.5 : maux « en jeu » à la place des maux par défaut
    */
   /** Dégâts/seconde infligés à un organe par ennemi au contact (lu depuis balance.js) */
   static get DAMAGE_PER_SECOND() { return BALANCE.enemyDamagePerSecond; }
 
-  constructor({ parentGroup, surface, organAnchors, spawnAnchors, isOrganAlive = () => true, camera = null }) {
+  constructor({ parentGroup, surface, organAnchors, spawnAnchors, isOrganAlive = () => true, camera = null, swapDefaults = true }) {
     super();
+    /** F.5 / G.1 : les maux par défaut sont remplacés par les maux « en jeu » (niveaux du jeu seulement) */
+    this.swapDefaults = swapDefaults;
     this.parentGroup  = parentGroup;
     this.camera       = camera;
     /** F.4 : position de la caméra dans l'espace des maux (partagée, mise à jour chaque image) */
@@ -121,8 +124,9 @@ export class EnemySystem extends EventTarget {
       if (!typeDef) { console.warn('[BMAD] Mau inconnu:', group.maux ?? group.type); continue; }
       for (let i = 0; i < group.count; i++) {
         if (this._disposed) return;
-        // F.5 : un mau par défaut est remplacé par un mal « en jeu » du joueur (même archétype)
-        this.spawn(typeDef, pickPlayed(mau));
+        // F.5 : un mau par défaut est remplacé par un mal « en jeu » du joueur (même archétype) ;
+        // G.1 : pas dans un niveau créé ou reçu, qui montre exactement les maux choisis
+        this.spawn(typeDef, this.swapDefaults ? pickPlayed(mau) : mau);
         // Pas d'attente après le tout dernier mau : la vague est alors entièrement apparue
         const last = g === groups.length - 1 && i === group.count - 1;
         // Délai inter-spawn pause-aware : on n'avance pas tant que le jeu est en pause

@@ -69,12 +69,29 @@ Débloqué après la victoire sur un premier niveau. Décisions 7 à 10 ci-dessu
 | [F.4](../stories/F.4.story.md) | Appendices animés : 4 pattes procédurales (tubes coudés, pieds posés), roues 3D, chenilles, ailes, hélice |
 | [F.5](../stories/F.5.story.md) | Jouer ses maux : essai sur le visage, maux « en jeu » dans les niveaux |
 
-### Phase 3 — CRÉER ses niveaux, puis PARTAGER
+### Phase 3 — CRÉER ses niveaux, puis PARTAGER *(version 1 terminée sur le banc d'essai, à tester sur téléphone, puis entre deux téléphones)*
 
 - **Éditeur de niveau** : choix des maux du bestiaire, nombre, ordre, rythme des vagues, argent de départ.
 - **Récit du niveau** : titre, texte d'ouverture, textes entre les vagues (chapitres), texte de fin révélé à la victoire.
 - **Validation** : le niveau est marqué « traversé » quand le créateur le gagne. Toute modification retire la validation.
 - **Partager** (débloqué au premier niveau validé). Version 1 sans serveur : un fichier unique (niveau + dessins compressés) à envoyer par messagerie ou AirDrop, puis import. Version 2 : lien court et galerie, avec modération.
+
+| Story | Contenu |
+|-------|---------|
+| [G.0](../stories/G.0.story.md) | Mes niveaux : stockage sur l'appareil (base commune avec le bestiaire), onglets **Mes maux / Mes niveaux** dans Créer |
+| [G.1](../stories/G.1.story.md) | Éditeur : vagues (↑ ↓ ⧉ 🗑), groupes (mal, nombre, rythme, attente), or de départ |
+| [G.2](../stories/G.2.story.md) | Récit : ouverture, textes entre les vagues, fin révélée à la victoire, signature |
+| [G.3](../stories/G.3.story.md) | Traverser son niveau : validation par empreinte, Partager débloqué |
+| [G.4](../stories/G.4.story.md) | Partager : un fichier `.ftd.json` (niveau + dessins), feuille de partage du téléphone |
+| [G.5](../stories/G.5.story.md) | Niveaux reçus : ouvrir un fichier (vérifié), jouer le niveau d'un proche |
+
+Choix faits en route (à valider) :
+
+- Un niveau créé ou reçu montre **exactement** les maux choisis : les maux « en jeu » (F.5) ne remplacent les dessins que dans les niveaux du jeu.
+- La validation garde l'**empreinte** du niveau gagné : tout le niveau, plus l'archétype de chaque mal cité. Changer le corps ou le déplacement d'un mal retire la validation des niveaux où il joue ; un nouveau dessin ou un nouveau nom, non.
+- Les textes entre les vagues restent **à leur place** quand on réordonne les vagues.
+- **Niveaux reçus dans Jouer**, toujours ouvrables : on peut jouer le niveau d'un proche sans avoir rien débloqué. Leurs maux restent à part du bestiaire. Un niveau reçu ne se renvoie pas (pour l'instant).
+- Fichier en **JSON lisible** ; les dessins y sont les PNG du scan (≈ 60 Ko par mal), sans autre compression.
 
 ### Phase 4 — APPROFONDIR
 

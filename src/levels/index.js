@@ -8,6 +8,8 @@
 
 import { validateLevel } from './levelFormat.js';
 import { resolveMau } from '../config/maux.js';
+import { isTrialLevel } from './trialLevel.js';
+import { MINE_PREFIX, RECEIVED_PREFIX } from '../core/LevelStores.js';
 import level01 from './level-01.js';
 import level02 from './level-02.js';
 import level03 from './level-03.js';
@@ -31,4 +33,21 @@ export function findLevel(id) {
 export function nextLevel(id) {
   const i = LEVELS.findIndex(l => l.id === id);
   return i >= 0 ? LEVELS[i + 1] ?? null : null;
+}
+
+/**
+ * Genre d'un niveau (G.3), qui décide de la progression et des boutons de fin :
+ *   - 'campaign' : un niveau du jeu (progression, niveau suivant, maux « en jeu » F.5)
+ *   - 'trial'    : l'essai d'un mal (F.5), retour à sa fiche
+ *   - 'mine'     : un niveau créé (G.3), la victoire le valide, retour à l'éditeur
+ *   - 'received' : un niveau reçu (G.5), retour à la liste des niveaux
+ * @returns {'campaign'|'trial'|'mine'|'received'}
+ */
+export function levelKind(level) {
+  const id = level?.id ?? '';
+  if (LEVELS.some(l => l.id === id)) return 'campaign';
+  if (isTrialLevel(level)) return 'trial';
+  if (id.startsWith(MINE_PREFIX)) return 'mine';
+  if (id.startsWith(RECEIVED_PREFIX)) return 'received';
+  return 'campaign';
 }
