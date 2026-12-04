@@ -5,8 +5,9 @@
 // et anime, l'appendice choisi dans la fiche : roues, chenilles,
 // ailes de mouche ou hélice. Purement cosmétique (décision 8).
 //
-// Pattes : animation PROCÉDURALE (src/entities/LegRig.js), 4 tubes
-// coudés aux pieds posés sur la peau. Ici on ne fait que lire, dans le
+// Pattes et roues : en 3D, PROCÉDURALES (src/entities/LegRig.js,
+// WheelRig.js) : 4 tubes coudés aux pieds posés sur la peau, 4 roues qui
+// tournent selon la distance parcourue. Ici on ne fait que lire, dans le
 // dessin, où les accrocher (bords du corps) et de quelle encre les faire.
 //
 // Les images de l'animation sont composées UNE fois par mal et par
@@ -33,7 +34,7 @@ const INK = '#1b1b1b';
 /** Images et vitesse (images par seconde d'animation) de chaque appendice. */
 const ANIM = {
   legs:   { frames: 1, fps: 0 },  // pattes procédurales (LegRig), pas d'images
-  wheels: { frames: 6, fps: 14 },
+  wheels: { frames: 1, fps: 0 },  // roues en 3D (WheelRig), pas d'images
   treads: { frames: 6, fps: 14 },
   wings:  { frames: 4, fps: 28 },
   rotor:  { frames: 6, fps: 30 },
@@ -49,8 +50,8 @@ const ANIM = {
  * @property {number} aspect                  largeur / hauteur d'une image
  * @property {number} bodyScale               plus grand côté de l'image / plus grand côté du corps
  * @property {{ x: number, y: number }} center  Centre du corps dans l'image (0–1, y vers le haut, comme Sprite.center)
- * @property {{ length: string, color: string, hips: {x:number,z:number}[] }|null} legs
- *           Pattes procédurales : accroches (× plus grand côté du corps, x vers la droite,
+ * @property {{ kind: 'legs'|'wheels', length?: string, color: string, mounts: {x:number,z:number}[] }|null} rig
+ *           Pattes ou roues en 3D : accroches (× plus grand côté du corps, x vers la droite,
  *           z vers la tête, depuis le centre du corps) et couleur de l'encre du dessin
  * @property {boolean} ok
  */
@@ -221,25 +222,30 @@ export function composeLook(img, options) {
     aspect: fw / fh,
     bodyScale: Math.max(fw, fh) / Math.max(W, H),
     center: { x: cx / fw, y: 1 - cy / fh },
-    legs: options.move === 'legs' ? legRig(geo, alpha, options) : null,
+    rig: rigSpec(geo, alpha, options),
     ok: true,
   };
 }
 
+/** Hauteurs des accroches (0 = tête, 1 = queue) : pattes, roues. */
+const RIG_ROWS = { legs: [0.3, 0.7], wheels: [0.22, 0.78] };
+
 /**
- * Pattes procédurales : accroches au bord du corps (devant et derrière)
+ * Pattes ou roues en 3D : accroches au bord du corps (devant et derrière)
  * et couleur de l'encre (pixels les plus sombres du dessin).
  */
-function legRig(geo, rgb, options) {
+function rigSpec(geo, rgb, options) {
+  const rows = RIG_ROWS[options.move];
+  if (!rows) return null;
   const { W, H, lw } = geo;
   const M = Math.max(W, H);
-  const hips = [];
-  for (const t of [0.3, 0.7]) {
+  const mounts = [];
+  for (const t of rows) {
     const e = edgesAt(geo, t);
     const z = (H / 2 - e.y) / M;
-    // Un peu à l'intérieur du trait : la patte sort de dessous le corps
+    // Un peu à l'intérieur du trait : l'appendice sort de dessous le corps
     const inset = Math.min(lw * 1.5, (e.x1 - e.x0) * 0.2);
-    hips.push({ x: (e.x0 + inset - W / 2) / M, z }, { x: (e.x1 - inset - W / 2) / M, z });
+    mounts.push({ x: (e.x0 + inset - W / 2) / M, z }, { x: (e.x1 - inset - W / 2) / M, z });
   }
   // Encre : moyenne du quart le plus sombre des pixels opaques, assombrie si trop claire
   const hist = new Uint32Array(256);
@@ -266,7 +272,9 @@ function legRig(geo, rgb, options) {
       color = `#${hex(r)}${hex(g)}${hex(b)}`;
     }
   }
-  return { length: options.legs?.length ?? 'medium', color, hips };
+  return options.move === 'legs'
+    ? { kind: 'legs', length: options.legs?.length ?? 'medium', color, mounts }
+    : { kind: 'wheels', color, mounts };
 }
 
 /** Bords du corps à la hauteur t (0 = haut du dessin, 1 = bas), cherchés autour si la ligne est vide. */
@@ -282,8 +290,8 @@ function edgesAt(geo, t) {
 }
 
 /**
- * Dessine l'appendice. `layer` : 'under' (sous le corps : roues,
- * chenilles, ailes) ou 'over' (par-dessus : hélice).
+ * Dessine l'appendice. `layer` : 'under' (sous le corps : chenilles,
+ * ailes) ou 'over' (par-dessus : hélice).
  */
 function drawAppendage(ctx, geo, o, phase, layer) {
   const TAU = Math.PI * 2;
@@ -296,21 +304,8 @@ function drawAppendage(ctx, geo, o, phase, layer) {
     case 'legs': // pattes procédurales en 3D (LegRig) : rien dans l'image
       return;
 
-    case 'wheels': {
-      if (layer !== 'under') return;
-      const ww = base * 0.2, wh = base * 0.32;
-      for (const t of [0.22, 0.78]) {
-        const e = edgesAt(geo, t);
-        for (const side of [-1, 1]) {
-          const edge = ox + (side < 0 ? e.x0 : e.x1);
-          const cx = edge + side * ww * 0.45, cy = oy + e.y;
-          // Essieu
-          ctx.beginPath(); ctx.moveTo(edge - side * lw, cy); ctx.lineTo(cx, cy); ctx.stroke();
-          drawTrack(ctx, cx - ww / 2, cy - wh / 2, ww, wh, ww * 0.4, phase, lw, 4);
-        }
-      }
+    case 'wheels': // roues en 3D (WheelRig) : rien dans l'image
       return;
-    }
 
     case 'treads': {
       if (layer !== 'under') return;
@@ -408,7 +403,7 @@ function drawAppendage(ctx, geo, o, phase, layer) {
   }
 }
 
-/** Roue ou chenille vue de dessus : bande sombre aux stries qui défilent. */
+/** Chenille vue de dessus : bande sombre aux stries qui défilent. */
 function drawTrack(ctx, x, y, w, h, r, phase, lw, stripes) {
   ctx.save();
   roundRect(ctx, x, y, w, h, r);

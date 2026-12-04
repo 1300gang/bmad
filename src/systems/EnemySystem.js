@@ -9,13 +9,13 @@
 //       de la vague sont apparus ET morts
 // F.5 : les maux par défaut sont remplacés à l'apparition par les maux
 //       du bestiaire marqués « en jeu » (même archétype, mêmes règles)
-// F.4 : pattes procédurales de tous les maux dessinées ensemble
-//       (LegRenderer : 2 appels de dessin quel que soit le nombre de maux)
+// F.4 : pattes et roues de tous les maux dessinées ensemble
+//       (RigRenderer : une poignée d'appels de dessin quel que soit le nombre de maux)
 // ============================================================
 
 import * as THREE from 'three';
 import { Enemy } from '../entities/Enemy.js';
-import { LegRenderer } from '../entities/LegRig.js';
+import { RigRenderer } from '../entities/Rigs.js';
 import { ARCHETYPES } from '../config/archetypes.js';
 import { resolveMau, pickPlayed } from '../config/maux.js';
 import { ORGAN_LIST } from '../config/organs.js';
@@ -35,9 +35,12 @@ export class EnemySystem extends EventTarget {
   /** Dégâts/seconde infligés à un organe par ennemi au contact (lu depuis balance.js) */
   static get DAMAGE_PER_SECOND() { return BALANCE.enemyDamagePerSecond; }
 
-  constructor({ parentGroup, surface, organAnchors, spawnAnchors, isOrganAlive = () => true }) {
+  constructor({ parentGroup, surface, organAnchors, spawnAnchors, isOrganAlive = () => true, camera = null }) {
     super();
     this.parentGroup  = parentGroup;
+    this.camera       = camera;
+    /** F.4 : position de la caméra dans l'espace des maux (partagée, mise à jour chaque image) */
+    this.eyeLocal     = new THREE.Vector3(0, 0, 10);
     this.surface      = surface;
     this.organAnchors = organAnchors;
     this.spawnAnchors = spawnAnchors;
@@ -164,6 +167,7 @@ export class EnemySystem extends EventTarget {
     if (!this.organTargets[organId]) this.refreshOrganTargets();
     const { getTarget, stopDistance } = this._targetFor(organId);
     const enemy = new Enemy(typeDef, spawnPos, getTarget, stopDistance, organId, this.surface, mau);
+    enemy.eye = this.eyeLocal;
     this.parentGroup.add(enemy.mesh);
     this.enemies.push(enemy);
     if (this.frozen) enemy.setFrozen(true); // E.8 : apparu pile pendant le Temps suspendu
@@ -249,6 +253,10 @@ export class EnemySystem extends EventTarget {
     const moveDt = dt * this._speedMult;
 
     this.refreshOrganTargets();
+    if (this.camera) {
+      this.camera.getWorldPosition(this.eyeLocal);
+      this.parentGroup.worldToLocal(this.eyeLocal);
+    }
 
     // E.8 : Temps suspendu — les maux restent figés (les morts sont quand même ramassés)
     const frozen = this._freezeLeft > 0;
@@ -270,7 +278,7 @@ export class EnemySystem extends EventTarget {
       if (this.onOrganDamage) this._checkOrganDamage(e, dt);
     }
 
-    this._drawLegs();
+    this._drawRigs();
 
     // E.5 : vague terminée = plus rien à faire apparaître et plus aucun mau en vie
     if (this._waveActive && !this._spawning && this.enemies.length === 0) {
@@ -279,14 +287,14 @@ export class EnemySystem extends EventTarget {
     }
   }
 
-  /** F.4 : tubes des pattes procédurales de tous les maux vivants. */
-  _drawLegs() {
+  /** F.4 : pattes et roues en 3D de tous les maux vivants. */
+  _drawRigs() {
     const list = [];
     for (const e of this.enemies) {
-      if (e.alive && e.legRig?.placed) list.push({ rig: e.legRig, color: e.legColor });
+      if (e.alive && e.rig?.placed) list.push({ rig: e.rig, color: e.rigColor });
     }
-    if (!list.length && !this._legs) return;
-    (this._legs ??= new LegRenderer(this.parentGroup)).draw(list);
+    if (!list.length && !this._rigs) return;
+    (this._rigs ??= new RigRenderer(this.parentGroup)).draw(list);
   }
 
   /** Vérifie si l'ennemi est à portée de dommages d'un organe vital. */
@@ -380,8 +388,8 @@ export class EnemySystem extends EventTarget {
     this._disposed = true;   // arrête la boucle d'apparition en cours
     for (const e of this.enemies) e.dispose();
     this.enemies = [];
-    this._legs?.dispose();
-    this._legs = null;
+    this._rigs?.dispose();
+    this._rigs = null;
     this._spawnCursor = 0;
     this._waveActive = false;
   }

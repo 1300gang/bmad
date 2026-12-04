@@ -183,13 +183,15 @@ les maux sont rangés dans le **bestiaire** (IndexedDB, base `ftd`).
    puis retour à sa fiche. **En jeu** (coché par défaut) : dans les niveaux, le mal remplace le dessin de
    son archétype (tiré au hasard parmi tes maux en jeu, à chaque apparition) ; les règles ne changent pas.
 
-**Pattes procédurales** : 4 tubes épais avec un coude (`src/entities/LegRig.js`). Les pieds restent
+**Pattes et roues en 3D** — **pattes** : 4 tubes épais avec un coude (`src/entities/LegRig.js`). Les pieds restent
 posés sur la peau ; quand le corps s'en éloigne, une paire diagonale fait un pas en arc pendant que
 l'autre reste posée (trot). Genoux vers l'extérieur et vers le haut (IK à 2 os), patte étirée comme
 un tuyau si le pied est trop loin, corps qui se soulève à chaque pas, piétinement sur l'organe attaqué.
-Couleur des pattes = encre du dessin. Toutes les pattes de tous les maux sont dessinées en 2 appels
-(instances). Roues, chenilles, ailes et hélice sont des images animées composées autour du dessin
-(`src/core/MauLook.js`).
+**Roues** (`src/entities/WheelRig.js`) : 4 cercles épais avec une croix de rayons, qui tournent selon
+la distance parcourue (à l'envers quand le mal recule, patinage sur l'organe attaqué) et se tournent
+vers la caméra pour qu'on voie toujours le cercle. Couleur = encre du dessin. Toutes les pattes et
+roues de tous les maux sont dessinées en 4 appels (instances, `src/entities/Rigs.js`). Chenilles,
+ailes et hélice sont des images animées composées autour du dessin (`src/core/MauLook.js`).
 
 ### Talismans (E.3)
 
@@ -507,7 +509,9 @@ bmad/
 │   │
 │   ├── entities/
 │   │   ├── Enemy.js            # Dessin animé + mouvement (rampants glissent, mouches en spirale)
-│   │   ├── LegRig.js           # F.4 : 4 pattes procédurales (pieds posés, IK) + rendu instancié
+│   │   ├── LegRig.js           # F.4 : 4 pattes procédurales (pieds posés, IK)
+│   │   ├── WheelRig.js         # F.4 : 4 roues 3D qui tournent selon la distance, face à la caméra
+│   │   ├── Rigs.js             # F.4 : makeRig() + rendu instancié des pattes et roues
 │   │   ├── TalismanLook.js     # Bijoux, rubans posés sur la peau, couronnes de bouclier
 │   │   └── Projectile.js       # Projectile homing auto-guidé
 │   │
@@ -617,7 +621,7 @@ Une flèche qui rentre dans la tête = orientation fausse.
 | F.1 | Feuille de cartes à imprimer, 4 QR codes aux coins | ✅ (à imprimer) |
 | F.2 | Scanner la feuille : QR codes, redressement, détourage, revue, retouche | ✅ (à tester avec une photo de téléphone) |
 | F.3 | Fiche du mal : Déplacement, Corps, Taille, Pattes, nom et récit, aperçu animé | ✅ (à tester sur appareil) |
-| F.4 | Appendices : 4 pattes procédurales (tubes coudés, pieds posés), roues, chenilles, ailes, hélice | ✅ (à tester sur appareil) |
+| F.4 | Appendices : 4 pattes procédurales (tubes coudés, pieds posés), roues 3D qui tournent, chenilles, ailes, hélice | ✅ (à tester sur appareil) |
 | F.5 | Essai sur le visage, maux « en jeu » dans les niveaux | ✅ (à tester sur appareil) |
 
 ---

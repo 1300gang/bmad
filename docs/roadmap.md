@@ -28,7 +28,7 @@ Les stories de chaque phase sont dans [`stories/`](../stories/).
 | # | Sujet | Décision |
 |---|-------|----------|
 | 7 | Numérisation (révise la 3) | **Une seule voie : la feuille à imprimer.** Une page découpée en **cartes** rangées par groupes (fourmis, scarabées, mouches), l'intérieur des cartes est blanc, **4 QR codes aux 4 coins** pour retrouver la feuille et la redresser. La photo libre et l'éditeur au doigt sont abandonnés pour l'instant. |
-| 8 | Appendices | Le joueur dessine le **corps**. Le jeu ajoute et anime autour : **pattes**, **roues**, **chenilles**, **ailes de mouche** stylisées, **pales d'hélicoptère**. **Purement cosmétique.** *Pattes révisées après le premier essai : **4 tubes grossiers avec un coude**, en animation procédurale (pieds posés sur la peau, pas par paires diagonales) ; seule la longueur se règle.* |
+| 8 | Appendices | Le joueur dessine le **corps**. Le jeu ajoute et anime autour : **pattes**, **roues**, **chenilles**, **ailes de mouche** stylisées, **pales d'hélicoptère**. **Purement cosmétique.** *Révisé après le premier essai : **pattes** = 4 tubes grossiers avec un coude, en animation procédurale (pieds posés sur la peau, pas par paires diagonales), seule la longueur se règle ; **roues** = en 3D, un cercle qui tourne selon la distance parcourue.* |
 | 9 | Fiche du mal | Menus **Déplacement** (au sol / en l'air, via l'appendice) + **Corps** (léger et rapide / lourd et résistant) + **Taille** (petit / moyen / grand). En l'air et lourd = un nouvel archétype, le **frelon**. |
 | 10 | Jouer ses maux | **Les deux** : un bouton « Essayer sur mon visage » sur la fiche (niveau d'essai), et les maux marqués « en jeu » remplacent le dessin de leur archétype dans les niveaux. |
 | — | Notes pour plus tard | La **taille** viendra de la taille du dessin sur la feuille (comme un dessin d'enfant scanné tel quel). Les **mille-pattes** (plein de pattes ou plein de roues, pratiques pour écrire des mots) arriveront plus tard, avec une nouvelle feuille. |
@@ -66,7 +66,7 @@ Débloqué après la victoire sur un premier niveau. Décisions 7 à 10 ci-dessu
 | [F.1](../stories/F.1.story.md) | Feuille de cartes à imprimer, 4 QR codes aux coins |
 | [F.2](../stories/F.2.story.md) | Scanner la feuille : QR codes → redressement → détourage → revue → bestiaire |
 | [F.3](../stories/F.3.story.md) | Fiche du mal : Déplacement, Corps, Taille, nom et récit, aperçu animé |
-| [F.4](../stories/F.4.story.md) | Appendices animés : 4 pattes procédurales (tubes coudés, pieds posés), roues, chenilles, ailes, hélice |
+| [F.4](../stories/F.4.story.md) | Appendices animés : 4 pattes procédurales (tubes coudés, pieds posés), roues 3D, chenilles, ailes, hélice |
 | [F.5](../stories/F.5.story.md) | Jouer ses maux : essai sur le visage, maux « en jeu » dans les niveaux |
 
 ### Phase 3 — CRÉER ses niveaux, puis PARTAGER

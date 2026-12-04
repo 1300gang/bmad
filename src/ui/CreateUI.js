@@ -4,7 +4,7 @@
 //   - bestiaire (F.0) : grille des maux, imprimer la feuille, scanner
 //   - scan (F.2)      : lecture de la photo, revue, retouche, ajout
 //   - fiche (F.3)     : menus, nom, récit, aperçu animé (F.4), essai (F.5)
-//                       pattes : le même LegRig qu'en jeu, sur un sol plat
+//                       pattes et roues : le même rig qu'en jeu, sur un sol plat
 //
 // Les vues sont des <section class="menu-view"> de index.html ; main.js
 // fournit showView() et le lancement d'un niveau d'essai.
@@ -21,7 +21,7 @@ import {
 } from '../config/maux.js';
 import { fileToCanvas, readSheet, ScanError } from '../sheet/scan.js';
 import { cutout, renderCutout, cutoutPng, removeEnclosedWhite, undoCutout } from '../sheet/cutout.js';
-import { LegRig } from '../entities/LegRig.js';
+import { makeRig } from '../entities/Rigs.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -370,7 +370,7 @@ export function setupCreateUI({ showView, onTry }) {
     if (!mau) return;
     look = await prepareMauLook(mau);
     if (current !== mau || !look) return;
-    walker = look.legs ? makeWalker(look.legs) : null;
+    walker = look.rig ? makeWalker(look.rig) : null;
     const t0 = performance.now();
     const loop = (now) => {
       drawPreview((now - t0) / 1000, mau);
@@ -384,28 +384,29 @@ export function setupCreateUI({ showView, onTry }) {
     raf = 0;
   }
 
-  // ---- Pattes de l'aperçu : LegRig sur un sol plat, vu de dessus un peu incliné ----
-  // Unités : taille du corps = 1. Le corps se promène (virages, arrêts où il piétine),
-  // la vue le suit ; les taches de la peau défilent dessous.
+  // ---- Pattes et roues de l'aperçu : le rig du jeu sur un sol plat, vu de dessus un peu incliné ----
+  // Unités : taille du corps = 1. Le corps se promène (virages, arrêts où il piétine
+  // ou patine), la vue le suit ; les taches de la peau défilent dessous.
   let walker = null;
   const TILT = 0.5;                       // inclinaison de la vue (rad)
   const LIFT = 0.42;                      // corps au-dessus du sol (comme en jeu)
+  const _v3 = new THREE.Vector3();
   const _flat = (p, n, out) => { out.point.set(p.x, 0, p.z); out.normal.set(0, 1, 0); return out; };
   const FRECKLES = Array.from({ length: 16 }, (_, i) => {
     const r = (k) => ((Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1 + 1) % 1;
     return [r(1) * 3, r(2) * 3, 0.03 + r(3) * 0.05];
   });
 
-  function makeWalker(legs) {
+  function makeWalker(spec) {
     return {
-      rig: new LegRig({ body: 1, length: legs.length, hips: legs.hips, hipDrop: 0.12 }),
-      color: legs.color,
+      rig: makeRig(spec, 1),
+      color: spec.color,
       pos: new THREE.Vector3(), root: new THREE.Vector3(), quat: new THREE.Quaternion(),
-      n: new THREE.Vector3(0, 1, 0), heading: 0, last: null,
+      n: new THREE.Vector3(0, 1, 0), eye: new THREE.Vector3(), heading: 0, last: null,
     };
   }
 
-  /** Avance le promeneur ; renvoie true s'il marche (false = arrêt, il piétine). */
+  /** Avance le promeneur ; renvoie true s'il avance (false = arrêt, il piétine ou patine). */
   function stepWalker(w, t, speed) {
     const dt = w.last == null ? 0 : Math.min(0.05, t - w.last);
     w.last = t;
@@ -414,11 +415,13 @@ export function setupCreateUI({ showView, onTry }) {
     if (walking) w.pos.add(new THREE.Vector3(Math.sin(w.heading), 0, Math.cos(w.heading)).multiplyScalar(speed * dt));
     w.quat.setFromAxisAngle(w.n, w.heading);
     w.root.copy(w.pos).setY(LIFT);
-    w.rig.update(dt, { root: w.root, quat: w.quat, ground: w.pos, n: w.n, arrived: !walking }, _flat);
+    // Œil de la vue (au-dessus, incliné de TILT vers le bas de l'aperçu) : les roues se tournent vers lui
+    w.eye.copy(w.pos).add(_v3.set(0, Math.cos(TILT), -Math.sin(TILT)).multiplyScalar(100));
+    w.rig.update(dt, { root: w.root, quat: w.quat, ground: w.pos, n: w.n, arrived: !walking, eye: w.eye }, _flat);
     return walking;
   }
 
-  function drawLegsPreview(ctx, P, t, mau) {
+  function drawRigPreview(ctx, P, t, mau) {
     const w = walker;
     const arch = ARCHETYPES[mau.archetype];
     stepWalker(w, t, mau.options.body === 'heavy' ? 0.5 : 0.8);
@@ -449,34 +452,15 @@ export function setupCreateUI({ showView, onTry }) {
     ctx.fill();
     ctx.restore();
 
-    // Pattes : tubes épais coudés (cuisse + jambe), reflet clair dessus
-    const lw = w.rig.radius * 2 * unit;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const L of w.rig.legs) {
-      const pts = [L.hip, L.knee, L.foot].map(p => [sx(p), sy(p)]);
-      ctx.strokeStyle = w.color;
-      ctx.lineWidth = lw;
-      ctx.beginPath();
-      ctx.moveTo(...pts[0]); ctx.lineTo(...pts[1]); ctx.lineTo(...pts[2]);
-      ctx.stroke();
-      ctx.fillStyle = w.color;
-      ctx.beginPath(); ctx.arc(pts[2][0], pts[2][1], lw * 0.68, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.lineWidth = lw * 0.3;
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0] - lw * 0.18, pts[0][1] - lw * 0.18);
-      ctx.lineTo(pts[1][0] - lw * 0.18, pts[1][1] - lw * 0.18);
-      ctx.lineTo(pts[2][0] - lw * 0.18, pts[2][1] - lw * 0.18);
-      ctx.stroke();
-    }
+    // Pattes ou roues : le même rig qu'en jeu, dessiné à plat
+    w.rig.draw2d(ctx, (p) => [sx(p), sy(p)], unit, w.color);
 
     // Corps : face caméra, tête dans le sens de marche, rebond des pas
     const frame = look.canvases[0];
     const max = Math.max(frame.width, frame.height);
     const k = unit * look.bodyScale / max;
     const fw = frame.width * k, fh = frame.height * k;
-    const calm = 0.35;
+    const calm = w.rig.calm;
     let sxk = 1, syk = 1, rot = 0;
     if (arch.anim === 'trot') { sxk = 1 + 0.06 * calm * Math.sin(t * 18 + 1.5); syk = 1 + 0.09 * calm * Math.sin(t * 18); rot = 0.16 * calm * Math.sin(t * 9); }
     else if (arch.anim === 'sway') { rot = 0.12 * calm * Math.sin(t * 4) + 0.05 * Math.sin(t * 2); }
@@ -503,7 +487,7 @@ export function setupCreateUI({ showView, onTry }) {
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, P, P);
 
-    if (walker) { drawLegsPreview(ctx, P, t, mau); return; }
+    if (walker) { drawRigPreview(ctx, P, t, mau); return; }
 
     const arch = ARCHETYPES[mau.archetype];
     const frame = look.canvases[look.fps ? Math.floor(t * look.fps) % look.canvases.length : 0];

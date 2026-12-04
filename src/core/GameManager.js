@@ -241,6 +241,7 @@ export class GameManager {
       organAnchors:  this.organAnchors,
       spawnAnchors:  this.spawnAnchors,
       isOrganAlive:  (id) => this.economySystem.isOrganAlive(id),
+      camera:        this.camera,   // F.4 : les roues 3D se tournent vers elle
     });
 
     this.enemySystem.addEventListener('enemyKilled', (e) => {

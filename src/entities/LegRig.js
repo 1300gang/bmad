@@ -15,6 +15,7 @@
 // Le même code anime les pattes en jeu (sol = peau de la tête, HeadSurface)
 // et dans l'aperçu de la fiche (sol plat). Tout est en unités du parent
 // (faceAnchor en jeu), dimensions en fraction de la taille du corps.
+// Rendu : draw() en 3D (Rigs.js, instances), draw2d() pour l'aperçu.
 // ============================================================
 
 import * as THREE from 'three';
@@ -75,6 +76,7 @@ export class LegRig {
     }));
     this.placed = false;
     this.bob = 0;          // décollement du corps (pattes en l'air)
+    this.calm = 0.35;      // le trottinement du dessin est calmé : ce sont les pattes qui marchent
     this._prev = new THREE.Vector3();
     this._speed = 0;
     this._fidget = 0;
@@ -226,90 +228,44 @@ export class LegRig {
     const h = Math.sqrt(Math.max(0, a * a - along * along));
     L.knee.copy(L.hip).addScaledVector(_d, along).addScaledVector(_q, h);
   }
-}
 
-// ------------------------------------------------------------
-// Rendu en jeu : tous les tubes de tous les maux en 2 appels de dessin
-// ------------------------------------------------------------
-
-const _UPY = new THREE.Vector3(0, 1, 0);
-const _m   = new THREE.Matrix4();
-const _s   = new THREE.Vector3();
-const _rot = new THREE.Quaternion();
-const _col = new THREE.Color();
-
-export class LegRenderer {
-  /** @param {THREE.Object3D} parent  Même parent que les maux (faceAnchor.group) */
-  constructor(parent, capacity = 256) {
-    this.parent = parent;
-    this.segGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
-    this.jointGeo = new THREE.SphereGeometry(1, 12, 8);
-    this.mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    this._alloc(capacity);
-  }
-
-  _alloc(capacity) {
-    if (this.segs) { this.parent.remove(this.segs, this.joints); this.segs.dispose(); this.joints.dispose(); }
-    this.capacity = capacity;
-    this.segs = new THREE.InstancedMesh(this.segGeo, this.mat, capacity);
-    this.joints = new THREE.InstancedMesh(this.jointGeo, this.mat, Math.ceil(capacity * 1.5));
-    for (const m of [this.segs, this.joints]) {
-      m.frustumCulled = false; // les instances bougent partout : pas de boîte englobante fiable
-      m.count = 0;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.setColorAt(0, _col.set(0x1b1b1b));
-      this.parent.add(m);
+  /** Rendu 3D : 2 tubes + 3 rotules par patte (voir RigRenderer). */
+  draw(out, color) {
+    const r = this.radius;
+    for (const L of this.legs) {
+      out.segment(L.hip, L.knee, r, color);
+      out.segment(L.knee, L.foot, r, color);
+      out.joint(L.hip, r, color);
+      out.joint(L.knee, r * 1.12, color);
+      out.joint(L.foot, r * 1.35, color);
     }
   }
 
-  /** Dessine les pattes d'une liste de { rig, color }. */
-  draw(list) {
-    let need = 0;
-    for (const it of list) need += it.rig.legs.length * 2;
-    if (need > this.capacity) this._alloc(Math.max(need, this.capacity * 2));
-    let ns = 0, nj = 0;
-    for (const { rig, color } of list) {
-      _col.set(color ?? 0x1b1b1b);
-      const r = rig.radius;
-      for (const L of rig.legs) {
-        ns = this._seg(ns, L.hip, L.knee, r);
-        ns = this._seg(ns, L.knee, L.foot, r);
-        nj = this._joint(nj, L.knee, r * 1.12);
-        nj = this._joint(nj, L.foot, r * 1.35);
-        nj = this._joint(nj, L.hip, r);
-        // Couleurs : même encre pour toute la patte
-        this.segs.setColorAt(ns - 2, _col); this.segs.setColorAt(ns - 1, _col);
-        for (let k = 1; k <= 3; k++) this.joints.setColorAt(nj - k, _col);
-      }
+  /**
+   * Aperçu 2D : tubes épais coudés avec un reflet clair.
+   * @param {(p: THREE.Vector3) => [number, number]} toScreen
+   * @param {number} unit  px par unité
+   */
+  draw2d(ctx, toScreen, unit, color) {
+    const lw = this.radius * 2 * unit;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const L of this.legs) {
+      const pts = [L.hip, L.knee, L.foot].map(toScreen);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(...pts[0]); ctx.lineTo(...pts[1]); ctx.lineTo(...pts[2]);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(pts[2][0], pts[2][1], lw * 0.68, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = lw * 0.3;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0] - lw * 0.18, pts[0][1] - lw * 0.18);
+      ctx.lineTo(pts[1][0] - lw * 0.18, pts[1][1] - lw * 0.18);
+      ctx.lineTo(pts[2][0] - lw * 0.18, pts[2][1] - lw * 0.18);
+      ctx.stroke();
     }
-    this.segs.count = ns;
-    this.joints.count = nj;
-    for (const m of [this.segs, this.joints]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    }
-  }
-
-  _seg(i, a, b, r) {
-    _d.subVectors(b, a);
-    const len = _d.length();
-    if (len < 1e-7) _d.set(0, 1, 0); else _d.divideScalar(len);
-    _rot.setFromUnitVectors(_UPY, _d);
-    _p.addVectors(a, b).multiplyScalar(0.5);
-    _m.compose(_p, _rot, _s.set(r, Math.max(len, 1e-6), r));
-    this.segs.setMatrixAt(i, _m);
-    return i + 1;
-  }
-
-  _joint(i, p, r) {
-    _m.makeScale(r, r, r).setPosition(p);
-    this.joints.setMatrixAt(i, _m);
-    return i + 1;
-  }
-
-  dispose() {
-    this.parent.remove(this.segs, this.joints);
-    this.segs.dispose(); this.joints.dispose();
-    this.segGeo.dispose(); this.jointGeo.dispose(); this.mat.dispose();
   }
 }

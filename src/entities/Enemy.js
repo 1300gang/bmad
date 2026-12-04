@@ -31,8 +31,10 @@
 //             ailes, hélice) : une texture par image de l'animation
 //             (MauLook), changée selon le temps d'animation ; taille
 //             du CORPS = taille de l'archétype × Taille de la fiche
-//             Pattes : 4 tubes coudés procéduraux (LegRig), pieds posés
-//             sur la peau ; dessinés par EnemySystem (LegRenderer)
+//             Pattes et roues : en 3D, procédurales (LegRig : 4 tubes
+//             coudés, pieds posés sur la peau ; WheelRig : 4 roues qui
+//             tournent selon la distance parcourue), dessinées par
+//             EnemySystem (RigRenderer)
 // Story E.8 : pouvoirs des yeux et du nez
 //             - setFrozen() : teinte glacée pendant le Temps suspendu (le
 //               mouvement est arrêté par EnemySystem)
@@ -46,7 +48,7 @@ import { getSprite } from '../core/SpriteLibrary.js';
 import { mauDrawing, SIZE_SCALE } from '../config/maux.js';
 import { DRAWING_STYLE } from '../config/archetypes.js';
 import { getMauLook } from '../core/MauLook.js';
-import { LegRig } from './LegRig.js';
+import { makeRig } from './Rigs.js';
 
 const _to    = new THREE.Vector3();
 const _tan   = new THREE.Vector3();
@@ -158,17 +160,14 @@ export class Enemy {
     this.mesh.add(this.sprite);
     this._applyTint();
 
-    // F.4 : pattes procédurales (rampant dont la fiche dit « Pattes »)
-    const legs = this.sprite.userData.look?.legs;
-    if (legs && !this.isFlyer) {
-      this.legRig ??= new LegRig({
-        body: (this.config.size ?? 0.08) * (SIZE_SCALE[this.mau?.options?.size] ?? 1),
-        length: legs.length, hips: legs.hips,
-      });
-      this.legColor = legs.color;
-      // Face caméra : corps décollé d'une demi-taille, hanches un peu sous son centre ;
-      // à plat : hanches au ras du dessin, genoux qui se lèvent
-      this.legRig.hipDrop = style === 'billboard' ? 0.12 : 0;
+    // F.4 : pattes ou roues en 3D (rampant dont la fiche dit « Pattes » ou « Roues »)
+    const spec = this.sprite.userData.look?.rig;
+    if (spec && !this.isFlyer) {
+      this.rig ??= makeRig(spec, (this.config.size ?? 0.08) * (SIZE_SCALE[this.mau?.options?.size] ?? 1));
+      this.rigColor = spec.color;
+      // Face caméra : corps décollé d'une demi-taille, accroches un peu sous son centre ;
+      // à plat : accroches au ras du dessin
+      if (this.rig) this.rig.hipDrop = style === 'billboard' ? 0.12 : 0;
     }
 
     // Rampant face caméra : la tête du dessin suit le sens de marche à l'écran
@@ -288,18 +287,18 @@ export class Enemy {
     if (this.isFlyer) this._updateFlyer(dt * k, target);
     else              this._updateCrawler(dt * k, target, dt);
     this._animate(dt * k);
-    if (this.legRig && this.motion) this._updateLegs(dt * k);
+    if (this.rig && this.motion) this._updateRig(dt * k);
   }
 
-  /** F.4 : pieds posés sur la peau, pas par paires diagonales, corps qui rebondit. */
-  _updateLegs(dt) {
+  /** F.4 : pattes (pieds posés, pas en trot) ou roues (tournent selon la distance). */
+  _updateRig(dt) {
     const m = this.motion;
-    this.legRig.update(dt, {
+    this.rig.update(dt, {
       root: this.mesh.position, quat: this.mesh.quaternion,
-      ground: m.pos, n: m.n, arrived: m.arrived && this._knock <= 0,
+      ground: m.pos, n: m.n, arrived: m.arrived && this._knock <= 0, eye: this.eye,
     }, (p, n, out) => this.surface.projectAlongNormal(p, n, out));
     // Le dessin suit le rebond du corps (axe y de la racine = normale de la peau)
-    this.sprite.position.y = this.legRig.bob;
+    this.sprite.position.y = this.rig.bob;
   }
 
   // -------------------------------------------------------
@@ -314,8 +313,8 @@ export class Enemy {
     //   wide = largeur, long = longueur (axe tête-queue), yaw = zigzag, roll = roulis
     let wide = 1, long = 1, yaw = 0, roll = 0;
     const s = this.sprite;
-    // F.4 : avec des pattes procédurales, ce sont elles qui marchent → corps plus calme
-    const calm = this.legRig ? 0.35 : 1;
+    // F.4 : avec des pattes ou des roues en 3D, ce sont elles qui avancent → corps plus calme
+    const calm = this.rig?.calm ?? 1;
     switch (this.config.anim) {
       case 'trot': // fourmi : trottinement rapide + zigzag
         wide = 1 + 0.06 * calm * Math.sin(t * 18 + 1.5);
