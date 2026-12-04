@@ -17,19 +17,22 @@ import { prepareMauLook, forgetMauLook } from '../core/MauLook.js';
 import { ARCHETYPES, ARCHETYPE_TRAITS } from '../config/archetypes.js';
 import {
   MOVE_OPTIONS, BODY_OPTIONS, SIZE_OPTIONS, LEG_LENGTHS, SIZE_SCALE,
-  defaultOptions, normalizeOptions, deriveArchetype,
+  defaultOptions, normalizeOptions, deriveArchetype, MAU_NAME_MAX, MAU_STORY_MAX,
 } from '../config/maux.js';
 import { fileToCanvas, readSheet, ScanError } from '../sheet/scan.js';
 import { cutout, renderCutout, cutoutPng, removeEnclosedWhite, undoCutout } from '../sheet/cutout.js';
 import { makeRig } from '../entities/Rigs.js';
+import { MyLevels } from '../core/LevelStores.js';
+import { usesMau, replaceMauRef } from '../levels/editorModel.js';
+import { isValidated } from '../levels/fingerprint.js';
 
 const $ = (id) => document.getElementById(id);
 
 /** Le nom des maux d'un archétype, au pluriel, pour la case « en jeu ». */
 const PLURAL = { ANT: 'des fourmis', BEETLE: 'des scarabées', FLY: 'des mouches', HORNET: null };
+/** « une fourmi », « un scarabée »… */
+const ONE = { ANT: 'une fourmi', BEETLE: 'un scarabée', FLY: 'une mouche', HORNET: 'un frelon' };
 
-export const NAME_MAX  = 40;
-export const STORY_MAX = 200;
 
 /**
  * @param {object} opts
@@ -248,8 +251,8 @@ export function setupCreateUI({ showView, onTry }) {
     behaviour: $('mau-behaviour'), inGame: $('mau-ingame'), inGameLabel: $('mau-ingame-label'),
     tryBtn: $('mau-try'), del: $('mau-delete'), preview: $('mau-preview'),
   };
-  f.name.maxLength = NAME_MAX;
-  f.story.maxLength = STORY_MAX;
+  f.name.maxLength = MAU_NAME_MAX;
+  f.story.maxLength = MAU_STORY_MAX;
 
   // Menus remplis une fois depuis maux.js
   const fill = (select, entries) => select.replaceChildren(...entries.map(([v, label]) => new Option(label, v)));
@@ -291,11 +294,17 @@ export function setupCreateUI({ showView, onTry }) {
     f.legsBox.classList.toggle('hidden', mau.options.move !== 'legs');
     const arch = mau.archetype;
     f.behaviour.textContent = `Se comporte comme : ${ARCHETYPES[arch].label} (${ARCHETYPE_TRAITS[arch]})`;
+    // G.3 : changer son corps ou son déplacement change le jeu des niveaux traversés où il joue
+    const crossed = levelsUsing(mau.id).filter(isValidated).length;
+    if (crossed) {
+      f.behaviour.textContent += `. Il joue dans ${crossed > 1 ? `${crossed} de tes niveaux traversés` : 'un de tes niveaux traversés'} :`
+        + ' changer son corps ou son déplacement retire la validation.';
+    }
     const plural = PLURAL[arch];
     f.inGame.disabled = !plural;
     f.inGameLabel.textContent = plural
-      ? `En jeu : remplace le dessin ${plural} dans les niveaux`
-      : "Pas de frelon dans les niveaux du jeu : essaie-le sur ton visage";
+      ? `En jeu : remplace le dessin ${plural} dans les niveaux du jeu`
+      : 'Pas de frelon dans les niveaux du jeu : essaie-le sur ton visage, ou mets-le dans un de tes niveaux';
   }
 
   function readOptions() {
@@ -335,11 +344,22 @@ export function setupCreateUI({ showView, onTry }) {
     el.addEventListener('blur', saveNow);
   }
 
+  /** G.1 : mes niveaux qui citent ce mal. */
+  const levelsUsing = (id) => MyLevels.list().filter(rec => usesMau(rec.level, id));
+
   f.del.addEventListener('click', () => {
     if (!current) return;
     const label = current.name || ARCHETYPES[current.archetype]?.label;
-    if (!confirm(`Supprimer « ${label} » ? Il disparaîtra de ton bestiaire.`)) return;
+    const using = levelsUsing(current.id);
+    const where = using.length
+      ? `\nIl joue dans ${using.length > 1 ? `${using.length} de tes niveaux` : 'un de tes niveaux'} : ` +
+        `${ONE[current.archetype] ?? 'un mal'} du jeu y prendra sa place.`
+      : '';
+    if (!confirm(`Supprimer « ${label} » ? Il disparaîtra de ton bestiaire.${where}`)) return;
     clearTimeout(saveTimer);
+    // G.1 : le niveau reste jouable, avec le mal du jeu du même archétype
+    for (const rec of using) replaceMauRef(rec.level, current.id, current.archetype);
+    if (using.length) MyLevels.putMany(using);
     forgetMauLook(current.id);
     Bestiary.remove(current.id);
     current = null;

@@ -82,8 +82,11 @@ L'accueil propose trois entrées, qui s'ouvrent au fil du jeu :
 | Entrée | Quand | Ce qu'elle fait |
 |--------|-------|-----------------|
 | ▶ **Jouer** | Toujours | Liste des niveaux. Le premier est ouvert ; chacun se débloque en gagnant le précédent (✓ = gagné, 🔒 = verrouillé, avec la condition) |
-| ✏️ **Créer** | Après la première victoire | **Bestiaire** : imprime la feuille, dessine tes maux, scanne-la, règle chaque mal et essaie-le sur ton visage (phase 2, voir [Créer ses maux](#créer-ses-maux-phase-2)) |
-| 📤 **Partager** | Après avoir terminé un niveau que tu as créé | Écran « Bientôt » (phase 3) |
+| ✏️ **Créer** | Après la première victoire | Deux onglets. **🐜 Mes maux** (bestiaire) : imprime la feuille, dessine tes maux, scanne-la, règle chaque mal et essaie-le sur ton visage ([Créer ses maux](#créer-ses-maux-phase-2)). **📜 Mes niveaux** : compose des vagues avec tes maux, écris le récit, traverse le niveau sur ton visage ([Créer ses niveaux](#créer-ses-niveaux-phase-3)) |
+| 📤 **Partager** | Après avoir traversé (gagné) un niveau que tu as créé | Envoie un niveau traversé dans un fichier, ouvre un niveau reçu ([Partager](#partager-phase-3)) |
+
+Dans **Jouer**, sous les niveaux du jeu : **Niveaux reçus** et **📥 Ouvrir un niveau reçu**, toujours
+disponibles (on peut jouer le niveau d'un proche sans avoir rien débloqué).
 
 - La caméra n'est demandée qu'au **lancement d'un niveau**, jamais dans le menu.
   « La caméra reste sur ton appareil. Rien n'est filmé ni envoyé. »
@@ -192,6 +195,61 @@ la distance parcourue (à l'envers quand le mal recule, patinage sur l'organe at
 vers la caméra pour qu'on voie toujours le cercle. Couleur = encre du dessin. Toutes les pattes et
 roues de tous les maux sont dessinées en 4 appels (instances, `src/entities/Rigs.js`). Chenilles,
 ailes et hélice sont des images animées composées autour du dessin (`src/core/MauLook.js`).
+
+### Créer ses niveaux (phase 3)
+
+**Créer → 📜 Mes niveaux → ＋ Nouveau niveau.** L'éditeur se lit comme le niveau se joue :
+
+```
+Titre · Signature (facultatif) · Or de départ (− / +, de 100 à 2000 : « de quoi poser 4 Épines »)
+📖 Ouverture                      ← lu avant la première vague
+┌ Vague 1 · 9 maux   ↑ ↓ ⧉ 🗑 ┐
+│ [dessin] Mal ▾     ✕         │   un groupe = un mal, son nombre (− ×5 +),
+│ − ×5 +  Rythme ▾  Attente ▾  │   son rythme et l'attente avant lui ;
+│ ＋ Ajouter des maux…          │   les groupes passent l'un après l'autre
+└──────────────────────────────┘
+📖 Entre la vague 1 et la vague 2 ← un chapitre (facultatif)
+┌ Vague 2 … ┐
+＋ Ajouter une vague
+🏁 Fin · révélée à la victoire
+```
+
+- **Mal** : tes maux du bestiaire, puis les maux du jeu (fourmi, scarabée, mouche, frelon). Un niveau créé
+  montre **exactement** les maux choisis (les maux « en jeu » ne s'en mêlent pas, ils ne remplacent les
+  dessins que dans les niveaux du jeu).
+- **Rythme** : très lent (2,5 s entre deux maux), lent (1,6 s), normal (1 s), rapide (0,6 s), nuée (0,35 s).
+  **Attente avant** : aucune, 1, 2, 4 ou 8 s.
+- Bornes : 20 vagues, 8 groupes par vague, 50 maux par groupe. Tout est enregistré tout de suite.
+- **↑ ↓** réordonnent les vagues : les textes restent à leur place (c'est le texte « entre la 2ᵉ et la
+  3ᵉ vague »). **🗑** retire la vague et le texte qui la précède (la confirmation le cite s'il n'est pas vide).
+- **▶ Traverser mon niveau** : joué sur le visage, hors progression, puis retour à l'éditeur.
+  **Gagné, il est « traversé »** (✓) et peut être partagé. **Toute modification retire la validation**
+  (titre, textes, vagues, or, ou un mal du niveau qui change de corps ou de déplacement dans sa fiche ;
+  un nouveau dessin ou un nouveau nom ne la retire pas). Le premier niveau traversé débloque Partager.
+- Supprimer un mal du bestiaire qui sert dans un niveau : un mal du jeu du même archétype prend sa place.
+
+### Partager (phase 3)
+
+- **📤 Partager** liste tes niveaux : les traversés ont **Envoyer**, les autres sont grisés (« à traverser
+  d'abord », toucher ouvre l'éditeur). Un niveau traversé a aussi **📤 Envoyer ce niveau** dans l'éditeur.
+- **Envoyer** fabrique un fichier `titre-du-niveau.ftd.json` (≈ 60 Ko par mal dessiné) : le niveau et les
+  maux du bestiaire qu'il cite (dessin, nom, phrase, réglages). Rien d'autre : ni la progression, ni
+  l'image du visage. Sur téléphone, la feuille de partage s'ouvre (Messages, AirDrop, mail) ; sur
+  ordinateur, le fichier est téléchargé.
+- **📥 Ouvrir un niveau reçu** (Jouer ou Partager) : le fichier est vérifié (format, bornes, dessins lisibles),
+  le niveau rangé dans **Niveaux reçus** avec ses maux, **à part du bestiaire**. Toucher pour jouer (hors
+  progression, ✓ une fois gagné), 🗑 pour le retirer. Le même fichier ouvert deux fois ne fait pas de doublon.
+
+Format du fichier :
+
+```js
+{
+  ftd: 'level', version: 1,
+  level: { … },                        // le niveau, format ci-dessous (section Niveaux)
+  maux: [ { id, options, drawing, name, story } ],   // drawing = PNG en data URL
+  sent: '2026-12-04',
+}
+```
 
 ### Talismans (E.3)
 
@@ -424,8 +482,8 @@ les **niveaux** (voir ci-dessous). Les presets gardent les statistiques des maux
 
 ## Niveaux
 
-> Un niveau = titre, or de départ, vagues et textes de récit. C'est un objet JSON : le futur
-> éditeur de niveau (phase 3) produira ce format, et le partage le transportera.
+> Un niveau = titre, or de départ, vagues et textes de récit. C'est un objet JSON : l'éditeur
+> de niveau (phase 3) produit ce format, et le partage le transporte tel quel.
 
 Fichiers : `src/levels/level-01.js` à `level-03.js`, liste dans `src/levels/index.js`,
 format et validation dans `src/levels/levelFormat.js`.
@@ -441,6 +499,7 @@ export default {
   version: 1,                          // version du format
   id: 'level-01',
   title: 'Les premières fourmis',
+  author: 'Lou',                       // (facultatif) signature, niveaux créés
   startingGold: 350,
   story: {                             // tous les textes sont facultatifs
     intro: 'Ça a commencé par un fourmillement.\n\nRien de grave…',   // avant la vague 1
@@ -450,7 +509,8 @@ export default {
   waves: [
     { spawner: [
       { maux: 'ANT',    count: 6, delay: 0.9 },
-      // maux  : archétype 'ANT' | 'BEETLE' | 'FLY' (phase 2 : un mau du bestiaire)
+      // maux  : archétype 'ANT' | 'BEETLE' | 'FLY' | 'HORNET', ou l'id d'un mal du bestiaire (phase 2)
+      //         ou d'un mal d'un niveau reçu (phase 3)
       // count : nombre de maux du groupe
       // delay : secondes entre deux apparitions
       { maux: 'BEETLE', count: 1, delay: 0, wait: 2 },
@@ -466,6 +526,8 @@ export default {
   Un niveau invalide est écarté au chargement, avec la liste de ses erreurs dans la console.
 - Ouvrir directement la liste des niveaux, ce niveau mis en avant : `index.html?level=level-03`
   (s'il est verrouillé, ajouter `&unlock=all`).
+- **Genre d'un niveau** (`levelKind`, `src/levels/index.js`), d'après son id : niveau du jeu (progression,
+  niveau suivant), `essai-…` (essai d'un mal, F.5), `n-…` (créé, G.3), `r-…` (reçu, G.5).
 
 ---
 
@@ -490,12 +552,17 @@ bmad/
 │   │   ├── levelFormat.js      # Format d'un niveau + validateLevel()
 │   │   ├── index.js            # Liste des niveaux livrés (LEVELS)
 │   │   ├── level-01.js … level-03.js
-│   │   └── trialLevel.js       # F.5 : niveau d'essai d'un mal du bestiaire
+│   │   ├── trialLevel.js       # F.5 : niveau d'essai d'un mal du bestiaire
+│   │   ├── editorModel.js      # G.1 / G.2 : opérations de l'éditeur (vagues, groupes, textes)
+│   │   ├── fingerprint.js      # G.3 : empreinte d'un niveau (validation « traversé »)
+│   │   └── levelPackage.js     # G.4 / G.5 : fichier .ftd.json (envoyer, ouvrir et vérifier)
 │   │
 │   ├── core/
 │   │   ├── GameManager.js      # Orchestrateur : init, update loop, déroulé du niveau, changement de niveau, callbacks UI
 │   │   ├── Progress.js         # Progression sauvegardée : niveaux gagnés, Créer / Partager débloqués (E.7)
-│   │   ├── Bestiary.js         # F.0 : bestiaire du joueur (IndexedDB + copie en mémoire)
+│   │   ├── Store.js            # G.0 : base IndexedDB `ftd`, une collection par magasin (copie en mémoire)
+│   │   ├── Bestiary.js         # F.0 : bestiaire du joueur (magasin `maux`)
+│   │   ├── LevelStores.js      # G.0 / G.5 : mes niveaux (`levels`), niveaux reçus (`received`)
 │   │   ├── MauLook.js          # F.4 : dessin + appendice animé (images composées, accroches des pattes)
 │   │   └── AssetLoader.js      # Chargement du HeadOccluder GLB
 │   │
@@ -522,7 +589,9 @@ bmad/
 │   │   └── cutout.js           # Détourage d'une carte + retouche (blancs fermés)
 │   │
 │   ├── ui/
-│   │   └── CreateUI.js         # Écrans de Créer : bestiaire, scan et revue, fiche du mal, aperçu
+│   │   ├── CreateUI.js         # Écrans de Créer : bestiaire, scan et revue, fiche du mal, aperçu
+│   │   ├── LevelEditorUI.js    # G.0 – G.3 : mes niveaux, éditeur, récit, état « traversé »
+│   │   └── ShareUI.js          # G.4 / G.5 : Partager, niveaux reçus (import)
 │   │
 │   └── utils/
 │       ├── HeadSurface.js      # Surface de la tête en espace local : projections + normales lissées
@@ -623,6 +692,12 @@ Une flèche qui rentre dans la tête = orientation fausse.
 | F.3 | Fiche du mal : Déplacement, Corps, Taille, Pattes, nom et récit, aperçu animé | ✅ (à tester sur appareil) |
 | F.4 | Appendices : 4 pattes procédurales (tubes coudés, pieds posés), roues 3D qui tournent, chenilles, ailes, hélice | ✅ (à tester sur appareil) |
 | F.5 | Essai sur le visage, maux « en jeu » dans les niveaux | ✅ (à tester sur appareil) |
+| G.0 | Mes niveaux : stockage commun (base `ftd` v2), onglets Mes maux / Mes niveaux | ✅ (à tester sur appareil) |
+| G.1 | Éditeur de niveau : vagues, groupes, mal, nombre, rythme, attente, or de départ | ✅ (à tester sur appareil) |
+| G.2 | Récit du niveau : ouverture, textes entre les vagues, fin, signature | ✅ (à tester sur appareil) |
+| G.3 | Traverser son niveau : validation par empreinte, Partager débloqué | ✅ (à tester sur appareil) |
+| G.4 | Partager : un fichier .ftd.json, feuille de partage ou téléchargement | ✅ (à tester entre deux téléphones) |
+| G.5 | Niveaux reçus : ouvrir, vérifier, jouer, retirer | ✅ (à tester entre deux téléphones) |
 
 ---
 
@@ -653,6 +728,6 @@ remplace le bundler.
 | Face tracking perdu | Si MindAR perd le visage, les anchors restent à leur dernière position. Les ennemis continuent de bouger. |
 | Pas de sauvegarde en cours de niveau | Seuls les niveaux gagnés sont gardés. Quitter ou recharger pendant un niveau le fait recommencer. |
 | Pas de « Menu » en pleine partie | Le retour au menu se fait depuis l'écran de victoire ou de défaite. |
-| Partager | Débloqué mais vide (« Bientôt ») jusqu'à la phase 3. Créer ne fait pour l'instant que les maux (pas encore les niveaux). |
-| Bestiaire sur l'appareil | Les maux restent dans le navigateur qui les a scannés (IndexedDB, par adresse du site) : pas encore d'export ni de partage. Vider les données du site les efface. |
+| Partager sans serveur | Un fichier à envoyer (Messages, AirDrop, mail) puis à ouvrir dans Jouer. Pas encore de lien court ni de galerie (version 2, avec modération). Un niveau reçu ne peut pas être renvoyé. |
+| Données sur l'appareil | Maux, niveaux créés et niveaux reçus restent dans le navigateur (IndexedDB, par adresse du site). Vider les données du site les efface. Seul un niveau traversé peut sortir, dans un fichier. |
 | Scan | Il faut une photo de la feuille entière, avec au moins 3 des 4 QR codes lisibles. Les traits fins et clairs (crayon à peine appuyé) peuvent être perdus. |

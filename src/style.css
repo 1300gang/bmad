@@ -1693,3 +1693,213 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 
 /* Préparation de vague : plusieurs dessins du joueur pour un même archétype */
 .wave-mau img + img { margin-left: -6px; }
+
+/* ============================================================
+   Phase 3 — Créer ses niveaux (G.0 – G.3), Partager (G.4), niveaux reçus (G.5)
+   ============================================================ */
+
+/* --- Onglets de Créer : Mes maux / Mes niveaux --- */
+.create-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.create-tab {
+  padding: 9px 6px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.7);
+  background: none;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.create-tab-active {
+  color: #fff;
+  background: linear-gradient(90deg, rgba(255, 110, 199, 0.45), rgba(120, 115, 245, 0.45));
+}
+
+/* --- Mes niveaux --- */
+#mylevels-new { margin-bottom: 14px; }
+.mylevels-list:empty { display: none; }
+
+/* --- Éditeur : or de départ, compteurs --- */
+.ed-gold { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ed-stepper {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+.ed-stepper b { min-width: 52px; text-align: center; font-size: 0.95rem; }
+.ed-step {
+  width: 38px;
+  height: 38px;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  border: none;
+  cursor: pointer;
+}
+.ed-step:active { background: rgba(255, 255, 255, 0.18); }
+.ed-step:disabled { opacity: 0.3; cursor: default; }
+.ed-hint { font-size: 0.75rem; opacity: 0.65; text-align: left; }
+
+/* --- Le script du niveau : textes et vagues, dans l'ordre du jeu --- */
+.ed-script {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 14px;
+  text-align: left;
+}
+.ed-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 12px;
+  border-left: 2px dashed rgba(255, 255, 255, 0.22);
+  margin-left: 14px;
+}
+.ed-text-edge { margin-left: 0; padding-left: 0; border-left: none; }
+.ed-text > span { font-size: 0.75rem; font-weight: 700; opacity: 0.7; }
+.ed-text textarea {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 16px;            /* pas de zoom automatique sur iPhone */
+  line-height: 1.35;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  resize: vertical;
+  min-height: 44px;
+  font-style: italic;
+}
+.ed-text textarea:focus { font-style: normal; border-color: rgba(255, 255, 255, 0.4); }
+
+.ed-wave {
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.ed-wave-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.ed-wave-num { font-size: 0.95rem; }
+.ed-wave-size { flex: 1; font-size: 0.75rem; opacity: 0.6; margin-left: 4px; }
+.ed-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: 0.9rem;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ed-icon:active { background: rgba(255, 255, 255, 0.15); }
+.ed-icon:disabled { opacity: 0.25; cursor: default; }
+
+.ed-groups { display: flex; flex-direction: column; gap: 8px; }
+.ed-group {
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+}
+.ed-group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ed-thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: radial-gradient(circle at 45% 40%, #f6d2b8, #d9a585);
+}
+.ed-thumb-lost { background: rgba(255, 90, 90, 0.3); }
+.ed-group select, .ed-param select {
+  min-width: 0;
+  width: 100%;
+  padding: 8px 26px 8px 10px;
+  font-size: 16px;
+  color: #fff;
+  background-color: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 9px;
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #fff 50%), linear-gradient(135deg, #fff 50%, transparent 50%);
+  background-position: calc(100% - 14px) 55%, calc(100% - 9px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.ed-group select option, .ed-group select optgroup { color: #000; }
+.ed-mau { flex: 1; }
+.ed-params {
+  display: grid;
+  grid-template-columns: auto 1fr 1fr;
+  gap: 6px;
+  align-items: end;
+}
+.ed-params .ed-stepper b { min-width: 32px; font-size: 0.9rem; }
+.ed-params .ed-step { width: 28px; height: 36px; }
+.ed-param { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ed-param > span { font-size: 0.68rem; font-weight: 700; opacity: 0.6; }
+.ed-param select { padding: 7px 18px 7px 7px; font-size: 14px; background-position: calc(100% - 11px) 55%, calc(100% - 6px) 55%; }
+
+.ed-add {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  background: none;
+  border: 1px dashed rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.ed-add:active { background: rgba(255, 255, 255, 0.08); }
+.ed-add:disabled { opacity: 0.35; cursor: default; }
+.ed-add-wave { margin-top: 0; padding: 12px; font-size: 0.9rem; }
+
+/* --- État de validation (G.3) --- */
+.panel p.ed-status {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  text-align: left;
+  border-radius: 10px;
+}
+.panel p.ed-status-ok    { background: rgba(0, 224, 96, 0.12);  border: 1px solid rgba(0, 224, 96, 0.35); }
+.panel p.ed-status-todo  { background: rgba(255, 176, 46, 0.12); border: 1px solid rgba(255, 176, 46, 0.4); }
+.panel p.ed-status-error { background: rgba(255, 90, 90, 0.16); border: 1px solid rgba(255, 90, 90, 0.4); }
+
+/* --- Jouer : niveaux reçus (G.5) --- */
+.menu-subheading {
+  margin: 22px 0 10px;
+  font-size: 1rem;
+  text-align: left;
+  opacity: 0.85;
+}
+.received-row { display: flex; gap: 6px; align-items: stretch; }
+.received-row .level-btn { flex: 1; min-width: 0; }
+.received-row .received-del { width: 44px; height: auto; border-radius: 12px; }
+.level-title .level-author { display: block; font-size: 0.72rem; font-weight: 400; opacity: 0.65; }
+.panel p.received-empty { margin: 0; font-size: 0.8rem; opacity: 0.6; text-align: left; }
+#receive-btn { margin-top: 10px; }
+#menu-levels .scan-status, #menu-send .scan-status { text-align: left; }
+.panel p.scan-status-info { background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.15); }
