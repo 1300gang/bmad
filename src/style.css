@@ -660,3 +660,762 @@ html, body {
 .placement-confirm:active {
   background: rgba(0, 200, 80, 0.45);
 }
+
+/* ============================================================
+   E.5 — Niveaux : choix, récit, préparation, victoire
+   ============================================================ */
+
+/* --- Choix du niveau (écran de démarrage) --- */
+.level-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.level-btn {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  text-align: left;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.15s, opacity 0.2s;
+}
+.level-btn:active { transform: scale(0.98); }
+.level-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.level-btn-selected {
+  background: linear-gradient(90deg, rgba(255,110,199,0.35), rgba(120,115,245,0.35));
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.level-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  font-weight: 700;
+}
+.level-title { font-size: 0.98rem; font-weight: 600; }
+.level-meta  { font-size: 0.75rem; opacity: 0.65; white-space: nowrap; }
+
+.btn-secondary {
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px 20px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #fff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.btn-secondary:active { background: rgba(255, 255, 255, 0.1); }
+
+/* Titre du niveau sur les écrans de fin */
+.end-level {
+  font-size: 0.8rem !important;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.6 !important;
+  margin-bottom: 12px !important;
+}
+
+/* --- Récit : plein écran, sobre --- */
+.story-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 28px;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 32px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 32px);
+  background: rgba(6, 5, 12, 0.9);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.story-panel {
+  width: 100%;
+  max-width: 30rem;
+  text-align: center;
+  animation: story-in 0.9s ease both;
+}
+
+@keyframes story-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.story-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  margin-bottom: 22px;
+}
+
+.story-text {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  font-size: 1.22rem;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+.story-text p + p { margin-top: 0.9em; }
+
+.story-continue {
+  margin-top: 36px;
+  padding: 11px 30px;
+  font-size: 0.9rem;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  cursor: pointer;
+  animation: story-in 0.9s 0.5s ease both;   /* le bouton arrive après le texte */
+}
+.story-continue:active { background: rgba(255, 255, 255, 0.12); }
+
+/* --- Préparation : prochaine vague + bouton de lancement --- */
+.wave-prep {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 112px);   /* au-dessus de la barre des talismans */
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  pointer-events: none;
+}
+/* Pendant le placement d'un talisman, la barre de placement prend la place */
+.hud-placing .wave-prep { display: none; }
+
+.wave-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 5px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 20px;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.wave-preview-label { opacity: 0.7; }
+.wave-mau {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 600;
+}
+.wave-mau img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+
+.wave-launch {
+  padding: 12px 26px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(90deg, #ff6ec7, #7873f5);
+  border: none;
+  border-radius: 999px;
+  box-shadow: 0 4px 18px rgba(120, 115, 245, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: launch-pulse 1.8s ease-in-out infinite;
+  -webkit-tap-highlight-color: transparent;
+}
+.wave-launch:active { transform: scale(0.97); }
+.wave-launch:disabled {
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px dashed rgba(255, 255, 255, 0.35);
+  box-shadow: none;
+  font-weight: 500;
+  animation: none;
+  cursor: wait;
+}
+
+@keyframes launch-pulse {
+  0%, 100% { box-shadow: 0 4px 18px rgba(120, 115, 245, 0.45); }
+  50%      { box-shadow: 0 4px 26px rgba(255, 110, 199, 0.75); }
+}
+
+/* Vague en préparation dans le HUD */
+.hud-pill-prep { border-color: rgba(255, 110, 199, 0.7); }
+
+/* --- Victoire --- */
+.victory {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.victory-panel {
+  width: 100%;
+  max-width: 340px;
+  text-align: center;
+  padding: 30px 24px 24px;
+  background: rgba(8, 6, 20, 0.92);
+  border: 1px solid rgba(255, 210, 90, 0.35);
+  border-radius: 18px;
+  animation: story-in 0.6s ease both;
+}
+
+.victory-panel h2 {
+  font-size: 1.8rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+  background: linear-gradient(90deg, #ffd35a, #ff6ec7);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.victory-organs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.victory-organ {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 4px;
+  background: rgba(0, 224, 96, 0.1);
+  border: 1px solid rgba(0, 224, 96, 0.4);
+  border-radius: 12px;
+}
+.victory-organ-icon  { font-size: 1.6rem; line-height: 1; }
+.victory-organ-name  { font-size: 0.62rem; opacity: 0.8; }
+.victory-organ-state { font-size: 0.72rem; font-weight: 700; color: #00e060; }
+
+.victory-organ-dead {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.victory-organ-dead .victory-organ-icon { filter: grayscale(1) brightness(0.45); opacity: 0.55; }
+.victory-organ-dead .victory-organ-state { color: rgba(255, 255, 255, 0.4); font-weight: 500; }
+
+.victory-msg {
+  font-size: 0.9rem;
+  opacity: 0.85;
+  line-height: 1.45;
+  margin-bottom: 18px;
+}
+
+/* ============================================================
+   E.6 — Le Souffle : jauge, viseur, tir
+   ============================================================ */
+
+/* Jauge : fine barre rose (E.8 : sa propre ligne sous les organes) */
+.power-bar {
+  grid-column: 2;
+  width: 52px;
+  height: 4px;
+  margin-top: 2px;
+  background: rgba(255, 110, 199, 0.15);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.power-bar-fill {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #ff6ec7, #dff4ff);
+  transition: width 0.25s ease;
+}
+.power-bar-ready { animation: power-ready 1s ease-in-out infinite; }
+.power-bar-lost  { opacity: 0.25; }
+
+@keyframes power-ready {
+  0%, 100% { box-shadow: 0 0 2px rgba(255, 110, 199, 0.6); }
+  50%      { box-shadow: 0 0 9px rgba(255, 110, 199, 1); }
+}
+
+/* Jauge pleine : l'icône de la jauge et celle(s) de l'organe du pouvoir pulsent */
+.organ-icon.organ-icon-ready { animation: organ-ready 1s ease-in-out infinite; }
+.organ-icon.organ-icon-ready.organ-icon-hitting { animation: organ-icon-hit 0.38s ease-out forwards; }
+@keyframes organ-ready {
+  0%, 100% { transform: scale(1);    filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); }
+  50%      { transform: scale(1.35); filter: drop-shadow(0 0 7px #ff6ec7); }
+}
+
+/* Viseur fixe au centre de l'écran : c'est la tête qui bouge dessous */
+.breath-reticle {
+  --zone: 120px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.breath-reticle > * { position: absolute; left: 0; top: 0; }
+
+/* Zone touchée (taille réelle de l'effet à la profondeur du visage) */
+.breath-zone {
+  width: var(--zone);
+  height: var(--zone);
+  border: 2px dashed rgba(223, 244, 255, 0.9);
+  border-radius: 50%;
+  box-shadow: 0 0 12px rgba(255, 110, 199, 0.55), inset 0 0 12px rgba(255, 110, 199, 0.35);
+  animation: breath-spin 7s linear infinite;
+}
+.breath-zone.breath-off-face { border-color: rgba(255, 255, 255, 0.4); box-shadow: none; }
+@keyframes breath-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to   { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+/* Ouverture de la bouche : le disque grandit, plein = seuil atteint */
+.breath-open {
+  width: calc(var(--zone) * 0.92);
+  height: calc(var(--zone) * 0.92);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(223, 244, 255, 0.28), rgba(255, 110, 199, 0.14) 68%, transparent 71%);
+  transform: translate(-50%, -50%) scale(0.15);
+  transition: transform 0.08s linear;
+}
+.breath-charging .breath-open {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.6), rgba(255, 110, 199, 0.4) 68%, transparent 71%);
+}
+
+.breath-dot {
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 6px #ff6ec7;
+}
+
+.breath-hint {
+  top: calc(var(--zone) / 2 + 10px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+/* Tir : onde qui part du viseur */
+.breath-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--zone);
+  height: var(--zone);
+  border: 3px solid rgba(223, 244, 255, 0.95);
+  border-radius: 50%;
+  box-shadow: 0 0 18px rgba(255, 110, 199, 0.8);
+  transform: translate(-50%, -50%) scale(0.3);
+  animation: breath-burst 0.6s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes breath-burst {
+  to { transform: translate(-50%, -50%) scale(2.6); opacity: 0; border-width: 1px; }
+}
+
+/* Tir : petite secousse de la vue */
+.ar-container.shake { animation: screen-shake 0.35s ease-out; }
+@keyframes screen-shake {
+  0%   { transform: translate(0, 0); }
+  20%  { transform: translate(-6px, 3px); }
+  40%  { transform: translate(5px, -4px); }
+  60%  { transform: translate(-3px, 2px); }
+  80%  { transform: translate(2px, -1px); }
+  100% { transform: translate(0, 0); }
+}
+
+/* ============================================================
+   E.8 — Bulle bonus, Temps suspendu, Bourrasque
+   ============================================================ */
+
+/* Jauge des pouvoirs : sa propre ligne sous les organes (✨, puis l'icône du pouvoir attrapé) */
+.organ-hp.power-row { margin-top: 3px; }
+.organ-hp.power-row .power-bar { height: 5px; margin-top: 0; }
+
+/* Organe(s) dont le pouvoir est attrapé et prêt */
+.organ-hp.power-selected {
+  padding: 3px 6px 3px 4px;
+  margin: -3px -6px -3px -4px;
+  border-radius: 9px;
+  background: rgba(255, 110, 199, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(255, 110, 199, 0.5);
+}
+
+/* Un organe détruit ne porte plus de pouvoir (les yeux : l'autre œil garde le Temps suspendu) */
+.organ-hp.power-selected:has(.organ-icon-dead) { background: none; box-shadow: none; }
+.organ-icon.organ-icon-dead.organ-icon-ready { animation: none; }
+
+/* L'icône du pouvoir arrive dans la jauge */
+.organ-icon.power-icon-land { animation: power-icon-land 0.45s ease-out; }
+@keyframes power-icon-land {
+  0%   { transform: scale(2.2); filter: drop-shadow(0 0 10px #fff); }
+  100% { transform: scale(1);   filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); }
+}
+
+/* Bulle bonus : se balade à l'écran, à toucher avec un organe (position : transform, posée par main.js) */
+.power-orb {
+  --r: 28px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(2 * var(--r));
+  height: calc(2 * var(--r));
+  pointer-events: none;
+  will-change: transform;
+}
+.power-orb::before {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.75);
+  animation: orb-spin 6s linear infinite;
+}
+.power-orb-body {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.95), rgba(255, 182, 230, 0.75) 35%,
+              rgba(255, 110, 199, 0.45) 65%, rgba(255, 110, 199, 0.12) 100%);
+  box-shadow: 0 0 14px rgba(255, 110, 199, 0.9), 0 0 34px rgba(255, 110, 199, 0.5), inset 0 0 10px rgba(255, 255, 255, 0.6);
+  animation: orb-float 1.6s ease-in-out infinite;
+}
+.power-orb-icon {
+  font-size: calc(var(--r) * 0.95);
+  line-height: 1;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.9));
+}
+.power-orb.power-orb-in .power-orb-body {
+  animation: orb-in 0.45s cubic-bezier(0.3, 1.6, 0.5, 1), orb-float 1.6s ease-in-out 0.45s infinite;
+}
+/* Un organe s'approche : la bulle montre son pouvoir et s'agite */
+.power-orb.power-orb-near .power-orb-body {
+  border-color: #fff;
+  box-shadow: 0 0 18px #fff, 0 0 42px rgba(255, 110, 199, 1), inset 0 0 12px rgba(255, 255, 255, 0.8);
+  animation: orb-near 0.3s ease-in-out infinite alternate;
+}
+@keyframes orb-spin  { to { transform: rotate(360deg); } }
+@keyframes orb-float { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+@keyframes orb-in    { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes orb-near  { from { transform: scale(1.05); } to { transform: scale(1.22); } }
+
+/* Bulle attrapée : éclat sur place, l'icône du pouvoir file vers la jauge */
+.orb-catch {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.orb-catch::before,
+.orb-catch::after {
+  content: '';
+  position: absolute;
+  left: -40px;
+  top: -40px;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 0 16px #ff6ec7, inset 0 0 12px #ff6ec7;
+  opacity: 0;
+  animation: orb-catch 0.6s ease-out forwards;
+}
+.orb-catch::after { border-color: #ff6ec7; animation-delay: 0.1s; }
+@keyframes orb-catch {
+  0%   { transform: scale(0.4); opacity: 1; }
+  100% { transform: scale(2.3); opacity: 0; }
+}
+.orb-fly {
+  position: absolute;
+  font-size: 1.5rem;
+  line-height: 1;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 0 8px #ff6ec7);
+}
+
+/* Consigne des yeux et du nez (au-dessus de la barre des talismans) */
+.power-hint {
+  --k-left: 0;
+  --k-right: 0;
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 112px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 13px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.58);
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.hud-placing .power-hint { display: none; }
+.power-hint[data-power="FREEZE"] .power-hint-side,
+.power-hint[data-power="BONUS"] .power-hint-side,
+.power-hint[data-power="BONUS"] .power-hint-progress { display: none; }
+.power-hint[data-power="BONUS"] { padding-bottom: 8px; }
+.power-hint-side { font-size: 0.95rem; transition: transform 0.08s linear; }
+.power-hint-left  { opacity: calc(0.4 + 0.6 * var(--k-left));  transform: scale(calc(1 + 0.3 * var(--k-left))); }
+.power-hint-right { opacity: calc(0.4 + 0.6 * var(--k-right)); transform: scale(calc(1 + 0.3 * var(--k-right))); }
+.power-hint-side.power-hint-hot { color: #ff6ec7; text-shadow: 0 0 8px #ff6ec7; }
+.power-hint-progress {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+.power-hint-progress > div {
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #ff6ec7, #dff4ff);
+}
+
+/* Temps suspendu : voile bleuté sur les bords + compte à rebours */
+.freeze-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 42%, rgba(120, 190, 255, 0.26) 78%, rgba(175, 225, 255, 0.5) 100%);
+}
+.freeze-overlay.freeze-flash { animation: freeze-flash 0.6s ease-out; }
+@keyframes freeze-flash {
+  0%   { background-color: rgba(225, 242, 255, 0.6); }
+  100% { background-color: transparent; }
+}
+.freeze-timer {
+  position: absolute;
+  left: 50%;
+  /* En bas, à la place de la consigne (les toasts occupent le haut) */
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 112px);
+  font-size: 1.05rem;
+  transform: translateX(-50%);
+  padding: 5px 14px;
+  border-radius: 14px;
+  background: rgba(10, 30, 60, 0.62);
+  color: #dff4ff;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 12px rgba(160, 215, 255, 0.6);
+}
+
+/* Bourrasque : traînées de vent qui partent du centre vers le côté regardé */
+.gust-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.gust-sweep i {
+  position: absolute;
+  left: 50%;
+  width: 34%;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, rgba(223, 244, 255, 0.95), transparent);
+  box-shadow: 0 0 6px rgba(223, 244, 255, 0.6);
+  opacity: 0;
+  animation: gust-streak 0.65s ease-out forwards;
+}
+@keyframes gust-streak {
+  0%   { transform: translateX(-50%); opacity: 0; }
+  15%  { opacity: 0.95; }
+  100% { transform: translateX(calc(-50% + var(--dir) * 70vw)); opacity: 0; }
+}
+
+/* ============================================================
+   E.7 — Menu : accueil Jouer / Créer / Partager, niveaux verrouillés
+   ============================================================ */
+
+.menu-view.hidden { display: none; }
+
+.panel h1.menu-title {
+  font-size: 1.7rem;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  margin-bottom: 8px;
+}
+
+.menu-entries {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.menu-entry {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.15s, opacity 0.2s;
+}
+.menu-entry:active { transform: scale(0.98); }
+.menu-entry-icon {
+  grid-row: span 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 1rem;
+}
+.menu-entry-name { font-size: 1.05rem; font-weight: 700; }
+.menu-entry-sub  { font-size: 0.78rem; opacity: 0.7; }
+.menu-entry-sub:empty { display: none; }
+
+#menu-play {
+  background: linear-gradient(90deg, rgba(255, 110, 199, 0.4), rgba(120, 115, 245, 0.4));
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+/* Verrouillé : visible, grisé, la condition reste lisible */
+.menu-entry.menu-locked,
+.level-btn.level-btn-locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: rgba(255, 255, 255, 0.03);
+  border-style: dashed;
+}
+.menu-entry.menu-locked .menu-entry-icon,
+.level-btn-locked .level-num { filter: grayscale(1); }
+
+.panel p.privacy-note {
+  font-size: 0.78rem;
+  opacity: 0.65;
+  margin: 0;
+}
+
+.menu-back {
+  display: block;
+  margin: -12px 0 10px -6px;
+  padding: 6px 8px;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.75);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.menu-heading {
+  font-size: 1.3rem;
+  margin-bottom: 6px;
+}
+.panel p.menu-hint {
+  font-size: 0.85rem;
+  opacity: 0.75;
+  margin-bottom: 16px;
+}
+.panel p.menu-soon-badge {
+  display: inline-block;
+  margin: 4px 0 0;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: linear-gradient(90deg, rgba(255, 110, 199, 0.35), rgba(120, 115, 245, 0.35));
+}
+.panel p.menu-storage {
+  margin: 14px 0 0;
+  font-size: 0.75rem;
+  opacity: 0.6;
+}
+
+/* Niveaux : gagné (✓) et verrouillé (🔒) */
+.level-btn-won .level-num {
+  background: rgba(0, 224, 96, 0.25);
+  color: #7dffb0;
+}
+.level-btn-locked .level-meta { white-space: normal; text-align: right; max-width: 120px; }
+
+/* Victoire : ce qui vient d'être débloqué */
+.victory-unlock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: -6px 0 16px;
+}
+.victory-unlock.hidden { display: none; }
+.victory-unlock p {
+  margin: 0 !important;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem !important;
+  font-weight: 600;
+  background: rgba(255, 110, 199, 0.16);
+  border: 1px solid rgba(255, 110, 199, 0.4);
+  animation: unlock-pop 0.5s ease-out both;
+}
+.victory-unlock p + p { animation-delay: 0.15s; }
+@keyframes unlock-pop {
+  from { transform: scale(0.85); opacity: 0; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+
+/* Entrée verrouillée touchée : petite secousse */
+.menu-entry.menu-nudge { animation: menu-nudge 0.35s ease-out; }
+@keyframes menu-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(5px); }
+  75% { transform: translateX(-3px); }
+}

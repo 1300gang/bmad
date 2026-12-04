@@ -1,8 +1,10 @@
 // ============================================================
 // balance.js — FICHIER D'ÉQUILIBRAGE CENTRAL
 //
-// TOUS les chiffres du jeu sont ici : HP, vitesses, coûts,
-// dégâts, composition des vagues, etc.
+// Les chiffres du jeu sont ici : HP, vitesses, coûts, dégâts,
+// bonus de fin de vague, etc.
+// E.5 : la composition des vagues et l'or de départ sont portés
+// par les NIVEAUX (src/levels/), plus par les presets.
 //
 // ► Pour changer de preset, modifie UNE SEULE LIGNE tout en bas :
 //      export const BALANCE = EASY;   ← mode facile
@@ -53,13 +55,59 @@ const ORGAN_FX = {
 
 
 // ============================================================
+// POUVOIRS DES ORGANES (E.6) — partagés par les 3 presets
+// ============================================================
+const POWERS = {
+  kills: 10,              // éliminations par un talisman pour remplir la jauge, commune aux 3 pouvoirs (E.8)
+  BREATH: {               // le Souffle (bouche) : viser avec la tête, ouvrir grand la bouche
+    radius:  0.14,        // rayon de la zone touchée autour du viseur (largeur du visage ≈ 1 ; 0.10 au départ, trop petit à l'écran)
+    damage:  25,          // dégâts à chaque mau de la zone (volants compris)
+    push:    0.08,        // recul des survivants
+    // Détection de la bouche ouverte (0 = fermée, 1 = grande ouverte)
+    trigger: 0.5,         // déclenche au-dessus de ce seuil…
+    rearm:   0.25,        // …puis il faut repasser sous celui-ci avant un nouveau tir
+    hold:    0.15,        // secondes bouche ouverte avant le tir (pas de tir en parlant)
+    lipRatioFull: 0.3,    // secours sans blendshapes : écart des lèvres / largeur du visage = 1
+  },
+  FREEZE: {               // le Temps suspendu (yeux) : fermer les deux yeux (E.8)
+    duration: 5,          // secondes pendant lesquelles les maux sont figés
+    // Détection des yeux fermés (0 = ouverts, 1 = fermés ; on prend l'œil le moins fermé des deux)
+    trigger: 0.5,
+    rearm:   0.3,
+    hold:    0.6,         // plus long qu'un clignement (0,1 à 0,4 s)
+    earOpen: 0.26,        // secours sans blendshapes : hauteur / largeur de l'œil ouvert…
+    earClosed: 0.08,      // …et fermé
+  },
+  GUST: {                 // la Bourrasque (nez) : tourner la tête à gauche ou à droite (E.8)
+    push:    0.3,         // glissade vers le côté regardé (largeur du visage ≈ 1, yeux à ±0,22)
+    damage:  5,           // surtout une poussée : une mouche (10 PV) survit
+    margin:  0.05,        // les maux jusqu'à cette distance au-delà du milieu du visage sont aussi chassés
+    // Détection de la rotation de la tête (degrés, 0 = face à la caméra)
+    trigger: 25,
+    rearm:   12,
+    hold:    0.12,
+  },
+  BONUS: {                // la bulle bonus (E.8) : jauge pleine → elle se balade à l'écran pendant la vague ;
+                          // l'organe qui la touche donne son pouvoir. En pixels CSS
+    radius: 28,           // rayon de la bulle
+    reach:  6,            // un organe l'attrape à moins de radius + reach de son centre (il doit entrer dans la bulle :
+                          // à 18, l'œil l'attrapait en passant quand on visait avec le nez)
+    speed:  45,           // vitesse de balade (px/s)
+    avoid:  120,          // elle s'écarte des organes plus proches que ça : pas d'attrape sans bouger la tête
+    grace:  0.6,          // secondes après son apparition pendant lesquelles elle ne s'attrape pas
+  },
+};
+
+
+// ============================================================
 // PRESET : EASY
 // Idéal pour tester le placement des talismans et observer
 // les ennemis sans pression de temps.
 // ============================================================
 const EASY = {
   // ── Économie ───────────────────────────────────────────
-  startingGold: 800,            // or de départ
+  // (l'or de départ est donné par le niveau, voir src/levels/)
+  waveBonus: 60,                // or gagné à la fin de chaque vague (sauf la dernière)
 
   // ── Dégâts de contact ──────────────────────────────────
   enemyDamagePerSecond: 2,      // DPS infligé à un organe par ennemi au contact
@@ -110,21 +158,8 @@ const EASY = {
   // ── Malus des organes (E.4) ────────────────────────────
   organFx: ORGAN_FX,
 
-  // ── Vagues ─────────────────────────────────────────────
-  // spawner : liste de { type, count, delay }.
-  //   type  = archétype ('ANT' | 'BEETLE' | 'FLY') ou id d'un mau
-  //   count = nombre d'ennemis de ce groupe
-  //   delay = secondes entre chaque spawn du groupe
-  waves: [
-    {
-      waveId: 1,
-      spawner: [
-        { type: 'ANT',    count: 3, delay: 0.9 },
-        { type: 'BEETLE', count: 1, delay: 2.5 },
-        { type: 'FLY',    count: 2, delay: 0.6 },
-      ],
-    },
-  ],
+  // ── Pouvoirs des organes (E.6) ─────────────────────────
+  powers: POWERS,
 };
 
 
@@ -132,7 +167,7 @@ const EASY = {
 // PRESET : NORMAL (valeurs de référence)
 // ============================================================
 const NORMAL = {
-  startingGold: 500,
+  waveBonus: 50,                // or gagné à la fin de chaque vague (sauf la dernière)
   enemyDamagePerSecond: 4,
 
   enemies: {
@@ -157,17 +192,7 @@ const NORMAL = {
   },
 
   organFx: ORGAN_FX,
-
-  waves: [
-    {
-      waveId: 1,
-      spawner: [
-        { type: 'ANT',    count: 5, delay: 0.6 },
-        { type: 'BEETLE', count: 2, delay: 1.5 },
-        { type: 'FLY',    count: 3, delay: 0.4 },
-      ],
-    },
-  ],
+  powers:  POWERS,
 };
 
 
@@ -177,7 +202,7 @@ const NORMAL = {
 // talismans plus chers, spirale FLY accélérée.
 // ============================================================
 const HARD = {
-  startingGold: 300,
+  waveBonus: 40,                // or gagné à la fin de chaque vague (sauf la dernière)
   enemyDamagePerSecond: 7,
 
   enemies: {
@@ -202,17 +227,7 @@ const HARD = {
   },
 
   organFx: ORGAN_FX,
-
-  waves: [
-    {
-      waveId: 1,
-      spawner: [
-        { type: 'ANT',    count: 8, delay: 0.35 },
-        { type: 'BEETLE', count: 3, delay: 1.0  },
-        { type: 'FLY',    count: 5, delay: 0.25 },
-      ],
-    },
-  ],
+  powers:  POWERS,
 };
 
 

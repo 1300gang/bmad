@@ -106,6 +106,17 @@ export class HeadSurface {
     return this._cast(_origin, _dir, LIFT * 3, out) ?? this.project(p, out);
   }
 
+  /**
+   * E.6 : premier point de peau touché par un rayon (origine et direction en
+   * espace local, direction normalisée). Sert au viseur du Souffle.
+   * @returns {{ point: THREE.Vector3, normal: THREE.Vector3, distance: number } | null}
+   */
+  raycast(origin, dir, out = null) {
+    const res = this._cast(origin, dir, Infinity, out);
+    if (res) res.distance = res.point.distanceTo(origin);
+    return res;
+  }
+
   /** true si p est à l'extérieur de la tête (ou au-dessus de la surface). */
   isOutside(p, margin = 0) {
     const hit = this.project(p);

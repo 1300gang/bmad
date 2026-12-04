@@ -27,6 +27,12 @@
 //             marche dans la coulée du nez (toboggan)
 //             - pushBack() : recul loin de l'organe visé (rampant : glisse en
 //               arrière sur la peau ; volant : la spirale s'élargit)
+// Story E.8 : pouvoirs des yeux et du nez
+//             - setFrozen() : teinte glacée pendant le Temps suspendu (le
+//               mouvement est arrêté par EnemySystem)
+//             - pushAlong() : chassé dans une direction par la Bourrasque
+//               (rampant : glisse sur la peau jusqu'au bord de la tête ;
+//               volant : sa spirale repart d'une position déplacée)
 // ============================================================
 
 import * as THREE from 'three';
@@ -52,6 +58,8 @@ const _hit   = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
 const _v0    = new THREE.Vector3();
 const _v1    = new THREE.Vector3();
 const _dirW  = new THREE.Vector3();
+/** Décalages vers la cible quand la position d'apparition ne se projette pas sur la peau. */
+const CRAWL_NUDGES = [0.01, 0.03, 0.1, 0.25];
 
 /** Longueur max d'un sous-pas de rampant (unités locales). */
 const CRAWL_SUBSTEP = 0.012;
@@ -61,6 +69,10 @@ const FLY_MIN_ALT   = 0.03;
 const KNOCK_SPEED   = 0.45;
 /** Teinte d'un mau ralenti (multiplie le dessin). */
 const SLOW_TINT     = [0.55, 0.78, 1.45];
+/** E.8 : teinte d'un mau figé par le Temps suspendu. */
+const FROZEN_TINT   = [0.72, 0.95, 1.7];
+/** E.8 : vitesse de la glissade d'un rampant chassé par la Bourrasque (unités/s). */
+const GUST_SPEED    = 0.9;
 
 export class Enemy {
   /**
@@ -105,6 +117,8 @@ export class Enemy {
     this.slideFactor = 1;
     this._slowed    = false;
     this._knock     = 0; // recul restant à parcourir (rampant)
+    this._knockDir  = null; // E.8 : direction imposée du recul (Bourrasque), sinon loin de l'organe
+    this._frozen    = false; // E.8 : Temps suspendu
 
     // E.2 : racine (position + orientation de déplacement) + dessin enfant (animé)
     this.mesh   = new THREE.Group();
@@ -185,11 +199,12 @@ export class Enemy {
     this._hitFlashTimer = setTimeout(() => { this._flashing = false; this._applyTint(); }, 85);
   }
 
-  /** Couleur normale du dessin : blanc (aucune teinte) ou bleuté si ralenti. */
+  /** Couleur normale du dessin : blanc (aucune teinte), glacé si figé, bleuté si ralenti. */
   _applyTint() {
     const mat = this.sprite?.material;
     if (!mat || this._flashing) return;
-    if (this._slowed) mat.color.setRGB(...SLOW_TINT);
+    if (this._frozen)      mat.color.setRGB(...FROZEN_TINT);
+    else if (this._slowed) mat.color.setRGB(...SLOW_TINT);
     else              mat.color.setRGB(1, 1, 1);
   }
 
@@ -204,6 +219,31 @@ export class Enemy {
       this.motion.r = Math.min(this.motion.r0, this.motion.r + distance);
     } else {
       this._knock = Math.max(this._knock, distance);
+    }
+  }
+
+  /** E.8 : figé par le Temps suspendu (teinte seulement : EnemySystem arrête le mouvement). */
+  setFrozen(on) {
+    if (this._frozen === on) return;
+    this._frozen = on;
+    this._applyTint();
+  }
+
+  /**
+   * E.8 : chassé par la Bourrasque dans la direction locale `dir` (unitaire).
+   * Rampant : glisse de `distance` sur la peau, s'arrête au bord de la tête.
+   * Volant : sa spirale repart d'une position déplacée de `distance`.
+   */
+  pushAlong(dir, distance) {
+    if (!this.alive || !this.motion) return;
+    if (this.isFlyer) {
+      const target = this.getTarget?.();
+      if (!target || !this.surface) return;
+      _v0.copy(this.mesh.position).addScaledVector(dir, distance);
+      Enemy.retargetFlyer(this.motion, _v0, target, this.surface);
+    } else {
+      this._knock = Math.max(this._knock, distance);
+      (this._knockDir ??= new THREE.Vector3()).copy(dir);
     }
   }
 
@@ -320,9 +360,15 @@ export class Enemy {
 
     if (this._knock > 0) {
       // E.3 : recul en cours (vitesse propre, non ralentie), le mau garde son cap
-      const d = Math.min(this._knock, KNOCK_SPEED * realDt);
-      Enemy.pushCrawler(this.motion, target.point, d, this.surface);
+      // E.8 : Bourrasque = direction imposée, glissade plus rapide
+      const d = Math.min(this._knock, (this._knockDir ? GUST_SPEED : KNOCK_SPEED) * realDt);
+      if (this._knockDir) {
+        if (!Enemy.slideCrawler(this.motion, this._knockDir, d, this.surface)) this._knock = d;
+      } else {
+        Enemy.pushCrawler(this.motion, target.point, d, this.surface);
+      }
       this._knock -= d;
+      if (this._knock <= 0) this._knockDir = null;
     } else {
       Enemy.stepCrawler(this.motion, target.point, this.stopDistance, this.speed * dt, this.surface);
     }
@@ -348,7 +394,15 @@ export class Enemy {
 
   /** État initial d'un rampant : posé sur la surface au point de spawn. */
   static initCrawler(position, target, surface) {
-    const hit = surface.project(position);
+    let hit = surface.project(position);
+    // Rayon qui passe pile entre deux triangles (milieu du front ou du menton, x = 0) :
+    // on décale à peine le point vers la cible, sinon le mau ne partirait jamais
+    // (et la vague ne finirait pas)
+    for (let i = 0; !hit && i < CRAWL_NUDGES.length; i++) {
+      _v1.copy(position).lerp(target.point, CRAWL_NUDGES[i]);
+      _v1.x += (i % 2 ? 1 : -1) * 0.002;
+      hit = surface.project(_v1);
+    }
     if (!hit) return null;
     const m = { pos: hit.point.clone(), n: hit.normal.clone(), fwd: new THREE.Vector3(), arrived: false };
     _to.subVectors(target.point, m.pos);
@@ -409,6 +463,29 @@ export class Enemy {
       m.pos.copy(hit.point);
       m.n.lerp(hit.normal, 0.5).normalize();
     }
+  }
+
+  /**
+   * E.8 : glisse de `dist` sur la peau dans la direction `dir` (Bourrasque).
+   * S'arrête quand la peau fait face à la direction (bord de la tête, oreille).
+   * @returns {boolean} false si le mau est bloqué au bord
+   */
+  static slideCrawler(m, dir, dist, surface) {
+    const n = Math.max(1, Math.ceil(dist / CRAWL_SUBSTEP));
+    const step = dist / n;
+    m.arrived = false;
+    for (let i = 0; i < n; i++) {
+      _tan.copy(dir).addScaledVector(m.n, -dir.dot(m.n));
+      if (_tan.lengthSq() < 0.04) return false; // normale à moins de ~12° du vent
+      _tan.normalize();
+
+      _cand.copy(m.pos).addScaledVector(_tan, step);
+      const hit = surface.projectAlongNormal(_cand, m.n, _hit);
+      if (!hit) { m.pos.copy(_cand); continue; }
+      m.pos.copy(hit.point);
+      m.n.lerp(hit.normal, 0.5).normalize();
+    }
+    return true;
   }
 
   // -------------------------------------------------------

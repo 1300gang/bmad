@@ -5,6 +5,8 @@
 // E.1 : ciblage des seuls organes vivants + redirection quand un organe meurt
 // E.0 : cibles = organes PROJETÉS sur la surface de la tête (HeadSurface),
 //       recalculées une fois par frame et partagées par tous les ennemis
+// E.5 : vagues d'un niveau ; événement `waveCleared` quand tous les maux
+//       de la vague sont apparus ET morts
 // ============================================================
 
 import * as THREE from 'three';
@@ -41,10 +43,17 @@ export class EnemySystem extends EventTarget {
 
     this.enemies      = [];
     this._spawnCursor = 0;
-    this._activeWaveTask = null;
+
+    // E.5 : vague en cours
+    this._waveActive = false;  // vague lancée et pas encore nettoyée
+    this._spawning   = false;  // des maux doivent encore apparaître
+    this._waveIndex  = -1;
+    this._disposed   = false;
 
     this._paused    = false;
     this._speedMult = 1.0;   // multiplicateur global de vitesse (0.1 – 2.0)
+    this._freezeLeft  = 0;   // E.8 : Temps suspendu, secondes restantes
+    this._freezeTotal = 0;
 
     /** (organId: string, amount: number) => void — câblé par GameManager en C.3 */
     this.onOrganDamage = null;
@@ -57,44 +66,77 @@ export class EnemySystem extends EventTarget {
   /** @param {number} v  Facteur de vitesse (ex : 0.5 = moitié, 1.0 = normal, 2.0 = double) */
   setSpeedMultiplier(v) { this._speedMult = Math.max(0.05, v); }
 
+  /**
+   * E.8 : Temps suspendu. Pendant `seconds` (temps de jeu), les maux ne bougent
+   * plus, ne mordent plus, et aucun nouveau mau n'apparaît. Les talismans
+   * continuent de tirer. `unfrozen` part à la fin.
+   */
+  freeze(seconds) {
+    this._freezeLeft  = Math.max(this._freezeLeft, seconds);
+    this._freezeTotal = this._freezeLeft;
+    for (const e of this.enemies) e.setFrozen(true);
+  }
+  /** Secondes de Temps suspendu restantes (0 = le temps court). */
+  get freezeLeft()  { return this._freezeLeft; }
+  get freezeTotal() { return this._freezeTotal; }
+  get frozen()      { return this._freezeLeft > 0; }
+
   // -------------------------------------------------------
   // Vagues
   // -------------------------------------------------------
 
-  async startWave(waveConfig) {
-    if (this._activeWaveTask) { console.warn('[BMAD] Vague déjà en cours'); return; }
-    console.log(`[BMAD] Démarrage vague #${waveConfig.waveId}`);
-    this._activeWaveTask = this._runWave(waveConfig);
-    try   { await this._activeWaveTask; }
-    finally { this._activeWaveTask = null; }
+  /**
+   * E.5 : lance une vague d'un niveau (format : src/levels/levelFormat.js).
+   * `waveCleared` part quand tous ses maux sont apparus puis morts.
+   * @param {{ spawner: { maux: any, count: number, delay: number, wait?: number }[] }} wave
+   * @param {number} index  Position de la vague dans le niveau (0 = première)
+   */
+  async startWave(wave, index = 0) {
+    if (this._waveActive) { console.warn('[BMAD] Vague déjà en cours'); return; }
+    console.log(`[BMAD] Démarrage vague ${index + 1}`);
+    this._waveActive = true;
+    this._spawning   = true;
+    this._waveIndex  = index;
+    try   { await this._runWave(wave); }
+    finally { this._spawning = false; }
+    console.log(`[BMAD] Vague ${index + 1} : tous apparus (${this.enemies.length} actifs)`);
   }
 
-  async _runWave(waveConfig) {
-    for (const group of waveConfig.spawner) {
-      // E.2 : `maux` (mau du bestiaire) ou `type` (archétype → mau par défaut)
+  async _runWave(wave) {
+    const groups = wave.spawner ?? [];
+    for (let g = 0; g < groups.length; g++) {
+      const group = groups[g];
+      if (group.wait > 0) await this._pauseableWait(group.wait * 1000);
+      // E.2 : `maux` (mau du bestiaire ou archétype) ; `type` accepté par compatibilité
       const mau = resolveMau(group.maux ?? group.type);
       const typeDef = mau && ARCHETYPES[mau.archetype];
       if (!typeDef) { console.warn('[BMAD] Mau inconnu:', group.maux ?? group.type); continue; }
       for (let i = 0; i < group.count; i++) {
+        if (this._disposed) return;
         this.spawn(typeDef, mau);
+        // Pas d'attente après le tout dernier mau : la vague est alors entièrement apparue
+        const last = g === groups.length - 1 && i === group.count - 1;
         // Délai inter-spawn pause-aware : on n'avance pas tant que le jeu est en pause
-        await this._pauseableWait(group.delay * 1000);
+        if (!last) await this._pauseableWait(group.delay * 1000);
       }
     }
-    console.log(`[BMAD] Vague #${waveConfig.waveId} : tous spawnés (${this.enemies.length} actifs)`);
   }
 
   /**
-   * Attend `ms` millisecondes en suspendant le décompte si le jeu est en pause.
-   * Vérifie l'état de pause toutes les 50 ms.
+   * Attend `ms` millisecondes de temps de jeu : le décompte s'arrête en pause
+   * et pendant le Temps suspendu (E.8), et suit le multiplicateur de vitesse
+   * (slider 🐢/🐇). Vérifie toutes les 50 ms.
    */
   async _pauseableWait(ms) {
     let remaining = ms;
-    while (remaining > 0) {
+    while (remaining > 0 && !this._disposed) {
       await new Promise(r => setTimeout(r, 50));
-      if (!this._paused) remaining -= 50;
+      if (!this._paused && !this.frozen) remaining -= 50 * this._speedMult;
     }
   }
+
+  /** E.5 : true entre le lancement d'une vague et sa fin (tous ses maux morts). */
+  get waveActive() { return this._waveActive; }
 
   // -------------------------------------------------------
   // Spawn
@@ -118,6 +160,7 @@ export class EnemySystem extends EventTarget {
     const enemy = new Enemy(typeDef, spawnPos, getTarget, stopDistance, organId, this.surface, mau);
     this.parentGroup.add(enemy.mesh);
     this.enemies.push(enemy);
+    if (this.frozen) enemy.setFrozen(true); // E.8 : apparu pile pendant le Temps suspendu
     return enemy;
   }
 
@@ -201,13 +244,30 @@ export class EnemySystem extends EventTarget {
 
     this.refreshOrganTargets();
 
+    // E.8 : Temps suspendu — les maux restent figés (les morts sont quand même ramassés)
+    const frozen = this._freezeLeft > 0;
+    if (frozen) {
+      this._freezeLeft = Math.max(0, this._freezeLeft - dt);
+      if (this._freezeLeft === 0) {
+        for (const e of this.enemies) e.setFrozen(false);
+        this.dispatchEvent(new CustomEvent('unfrozen'));
+      }
+    }
+
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e.alive) { this._collectDead(e, i); continue; }
+      if (frozen) continue;
       e.updateMovement(moveDt);
 
       // C.3 : si l'ennemi est dans la zone de dommages d'un organe → dégâts (temps réel)
       if (this.onOrganDamage) this._checkOrganDamage(e, dt);
+    }
+
+    // E.5 : vague terminée = plus rien à faire apparaître et plus aucun mau en vie
+    if (this._waveActive && !this._spawning && this.enemies.length === 0) {
+      this._waveActive = false;
+      this.dispatchEvent(new CustomEvent('waveCleared', { detail: { index: this._waveIndex } }));
     }
   }
 
@@ -228,7 +288,7 @@ export class EnemySystem extends EventTarget {
   _collectDead(enemy, index) {
     this._spawnDeathEffect(enemy);
     this.dispatchEvent(new CustomEvent('enemyKilled', {
-      detail: { type: enemy.type, bounty: enemy.config.bounty }
+      detail: { type: enemy.type, bounty: enemy.config.bounty, enemy }
     }));
     enemy.dispose();
     this.enemies.splice(index, 1);
@@ -299,9 +359,11 @@ export class EnemySystem extends EventTarget {
   get aliveCount() { return this.enemies.length; }
 
   dispose() {
+    this._disposed = true;   // arrête la boucle d'apparition en cours
     for (const e of this.enemies) e.dispose();
     this.enemies = [];
     this._spawnCursor = 0;
+    this._waveActive = false;
   }
 }
 

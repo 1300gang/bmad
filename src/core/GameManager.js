@@ -13,6 +13,16 @@
 //             TowerSystem → TalismanSystem, boucliers d'organes
 // Story E.4 : malus des organes (OrganFxSystem) : vision abîmée par œil,
 //             nuage de bouche, écoulement du nez
+// Story E.5 : niveaux (src/levels/) : récit → préparation → vague → … → victoire
+// Story E.6 : pouvoir de la bouche, le Souffle (OrganPowerSystem)
+// Story E.8 : pouvoirs des yeux (Temps suspendu) et du nez (Bourrasque),
+//             jauge commune ; jauge pleine → bulle bonus à attraper à l'écran
+//             avec un organe, qui donne son pouvoir
+// Story E.7 : changer de niveau sans recharger la page. init() garde ce qui
+//             ne dépend pas du niveau (MindAR, scène, ancres, surface) ;
+//             _createLevelSystems() / _teardownLevel() recréent le reste.
+//             switchLevel() : rejouer / niveau suivant, caméra allumée.
+//             leaveLevel() : retour au menu, caméra libérée.
 // ============================================================
 
 import * as THREE from 'three';
@@ -21,8 +31,9 @@ import { AssetLoader } from './AssetLoader.js';
 import { EnemySystem } from '../systems/EnemySystem.js';
 import { TalismanSystem } from '../systems/TalismanSystem.js';
 import { OrganFxSystem } from '../systems/OrganFxSystem.js';
+import { OrganPowerSystem, POWER_DEFS } from '../systems/OrganPowerSystem.js';
 import { EconomySystem } from '../systems/EconomySystem.js';
-import { TEST_WAVE } from '../config/waves.js';
+import { chapterText } from '../levels/levelFormat.js';
 import { ORGAN_LIST } from '../config/organs.js';
 import { BORDER_SPAWN_POINTS } from '../config/enemyTypes.js';
 import { TOWER_SLOTS } from '../config/towerSlots.js';
@@ -43,6 +54,8 @@ import {
 
 /** Clé localStorage du rendu des maux rampants (face caméra / à plat). */
 const DRAWING_STYLE_KEY = 'ftd.drawingStyle';
+/** E.8 : position d'un organe, pour la bulle bonus (réutilisé). */
+const _organPos = new THREE.Vector3();
 
 export class GameManager {
   constructor({ container, onStatus = () => {}, debug = false } = {}) {
@@ -88,8 +101,40 @@ export class GameManager {
     this.onPlacementFailed = null;
     /** (organs: object) => void — appelé ~10×/s pendant les dégâts */
     this.onOrganHealthChange = null;
-    /** (deadLabels: string[]) => void — appelé une fois quand TOUS les organes sont détruits (E.1) */
+    /** (deadLabels: string[], { level, wave, total }) => void — une fois, quand TOUS les organes sont détruits (E.1) */
     this.onGameOver = null;
+
+    // --- E.5 : niveau en cours ---
+    /** @type {import('../levels/levelFormat.js').Level | null} */
+    this.level = null;
+    /** Vague courante, 0 = première : celle qu'on prépare, qui se joue ou qui vient de finir */
+    this.waveIndex = 0;
+    /** 'idle' | 'story' | 'prep' | 'wave' | 'victory' | 'gameover' */
+    this.phase = 'idle';
+    this._afterStory = null;
+    this._victory = false;
+    /** ({ phase, wave, total }) => void — à chaque changement de phase */
+    this.onPhaseChange = null;
+    /**
+     * Texte de récit à afficher ; le joueur appelle continueStory() pour poursuivre.
+     * ({ kind: 'intro'|'chapter'|'outro', text, level, wave, total }) => void
+     */
+    this.onStory = null;
+    /** ({ level, organs: { id, label, hp, maxHp, alive }[] }) => void — victoire (E.5) */
+    this.onVictory = null;
+
+    // --- E.6 / E.8 : pouvoirs des organes ---
+    /** (state) => void — la jauge ou le pouvoir attrapé change (élimination, bulle attrapée, tir, organe détruit) */
+    this.onPowerChange = null;
+    /** (state) => void — chaque image : bulle bonus, viseur, consignes, Temps suspendu */
+    this.onPowerFrame = null;
+    /** ({ power, organId, x, y }) => void — E.8 : un organe vient d'attraper la bulle bonus (x, y : px écran) */
+    this.onPowerCaught = null;
+    /** ({ power, touched?, killed?, hit?, duration?, side? }) => void — un pouvoir vient de partir */
+    this.onPowerFired = null;
+    this._powerState = { available: {}, gust: {}, orb: { visible: false, x: 0, y: 0, r: 0, near: null, age: 0 } };
+    this._mouthSource = null;
+    this._eyesSource = null;
 
     this._gameOver = false;
     this._paused   = false;
@@ -105,7 +150,6 @@ export class GameManager {
     this.onOrganHit = null;
 
     this.audio = new AudioSystem();
-    this.waveNumber = 1;
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'd' || e.key === 'D') this.toggleDebug();
@@ -169,8 +213,25 @@ export class GameManager {
     // 9) Marqueurs debug A.2 (front/joues/menton sur faceAnchor)
     this._addTestMarkers();
 
-    // 10) EconomySystem + init HP organes depuis ORGAN_LIST
-    this.economySystem = new EconomySystem({ startingGold: BALANCE.startingGold });
+    // E.4 : maillage du visage de MindAR, commun à tous les niveaux : il porte
+    //      le voile des yeux d'OrganFxSystem (invisible tant qu'aucun œil n'est abîmé)
+    this.faceMesh = this.mindarThree.addFaceMesh();
+    this.scene.add(this.faceMesh);
+
+    // 10–13) E.7 : systèmes du niveau, recréés à chaque niveau sans recharger la page
+    this._createLevelSystems();
+
+    this.onStatus('prêt');
+  }
+
+  /**
+   * E.7 : systèmes qui dépendent du niveau (or, PV des organes, maux, talismans,
+   * pouvoirs, malus). Créés par init(), puis à chaque switchLevel() / start()
+   * après un leaveLevel().
+   */
+  _createLevelSystems() {
+    // 10) EconomySystem + init HP organes depuis ORGAN_LIST (E.5 : or de départ du niveau)
+    this.economySystem = new EconomySystem({ startingGold: this.level?.startingGold ?? 0 });
     for (const organ of ORGAN_LIST) this.economySystem.addOrgan(organ.id, organ.hp, organ.maxHp);
 
     // 11) EnemySystem
@@ -183,7 +244,9 @@ export class GameManager {
     });
 
     this.enemySystem.addEventListener('enemyKilled', (e) => {
-      const { type, bounty } = e.detail;
+      const { type, bounty, enemy } = e.detail;
+      // E.6 / E.8 : la jauge se remplit (sauf avec les victimes des pouvoirs)
+      if (!enemy?.killedByPower) this.organPower?.onKill();
       this.economySystem.reward(bounty);
       this.onGoldChange?.(this.economySystem.gold);
       this.audio.playEnemyDeath();
@@ -192,6 +255,12 @@ export class GameManager {
 
     // C.3 / E.1 : dégâts organes → UI + sons + redirection + game over
     this.enemySystem.onOrganDamage = (organId, amount) => this._handleOrganDamage(organId, amount);
+
+    // E.5 : tous les maux de la vague sont apparus et morts
+    this.enemySystem.addEventListener('waveCleared', (e) => this._onWaveCleared(e.detail.index));
+
+    // E.8 : fin du Temps suspendu
+    this.enemySystem.addEventListener('unfrozen', () => this.audio.playUnfreeze());
 
     // 12) TalismanSystem (E.3)
     this.talismanSystem = new TalismanSystem({
@@ -204,13 +273,19 @@ export class GameManager {
     this.talismanSystem.setEnemySystem(this.enemySystem);
     this.talismanSystem.setEconomy(this.economySystem);
 
-    // E.0 : debug des routes et des normales (touche R / bouton 🐞)
-    this.debugRoutes = new DebugRoutes({
-      parentGroup: this.faceAnchor.group,
-      surface:     this.headSurface,
-      enemySystem: this.enemySystem,
-      talismanSystem: this.talismanSystem,
-    });
+    // E.0 : debug des routes et des normales (touche R / bouton 🐞).
+    // E.7 : créé une fois, il suit les systèmes du niveau en cours.
+    if (this.debugRoutes) {
+      this.debugRoutes.enemySystem    = this.enemySystem;
+      this.debugRoutes.talismanSystem = this.talismanSystem;
+    } else {
+      this.debugRoutes = new DebugRoutes({
+        parentGroup: this.faceAnchor.group,
+        surface:     this.headSurface,
+        enemySystem: this.enemySystem,
+        talismanSystem: this.talismanSystem,
+      });
+    }
 
     // E.3 : un son par fonction
     this.talismanSystem.onEffect = (core) => {
@@ -254,10 +329,48 @@ export class GameManager {
       this.onPlacementPreview?.({ type, covered, coveredLabels: covered.map(id => this._organLabel(id)) });
     });
 
-    // 13) E.4 : malus visibles des organes. Le maillage du visage de MindAR
-    //     porte le voile des yeux (invisible tant qu'aucun œil n'est abîmé).
-    this.faceMesh = this.mindarThree.addFaceMesh();
-    this.scene.add(this.faceMesh);
+    // 12b) E.6 / E.8 : pouvoirs des organes (Souffle, Temps suspendu, Bourrasque)
+    this.organPower = new OrganPowerSystem({
+      parentGroup:  this.faceAnchor.group,
+      surface:      this.headSurface,
+      camera:       this.camera,
+      viewport:     () => this.renderer.domElement.getBoundingClientRect(),
+      isOrganAlive: (id) => this.economySystem.isOrganAlive(id),
+      readMouth:    () => this._mouthOpenness(),
+      readEyes:     () => this._eyesClosed(),
+      freeze:       (s) => this.enemySystem.freeze(s),
+      organScreen:  (id, out) => this._organScreen(id, out),
+      ringAt:       (center, normal, radius) => this.talismanSystem.surfaceRing(center, normal, radius),
+      config:       BALANCE.powers,
+    });
+    this.organPower.addEventListener('change', () => this.onPowerChange?.(this.powerState));
+    // E.8 : bulle bonus — apparition, attrape par un organe, retour si l'organe meurt
+    this.organPower.addEventListener('bonus', () => {
+      this.audio.playBonus();
+      this.onToast?.('✨ Bonus ! Touche la bulle avec un œil, le nez ou la bouche', 'success');
+    });
+    this.organPower.addEventListener('caught', (e) => {
+      this.audio.playBreathReady();
+      this._toastPowerReady(e.detail.power);
+      this.onPowerCaught?.(e.detail);
+    });
+    this.organPower.addEventListener('released', () => {
+      this.audio.playBonus();
+      this.onToast?.('✨ La bulle repart : attrape-la avec un autre organe', 'info');
+    });
+    this.organPower.addEventListener('fired', (e) => {
+      const { power } = e.detail;
+      if (power === 'BREATH')      this.audio.playBreath();
+      else if (power === 'FREEZE') this.audio.playFreeze();
+      else                         this.audio.playGust();
+      this.onPowerFired?.(e.detail);
+    });
+    this.organPower.addEventListener('lost', (e) => {
+      const def = POWER_DEFS[e.detail.power];
+      this.onToast?.(`${def.icon} ${def.lost}`, 'error');
+    });
+
+    // 13) E.4 : malus visibles des organes (le voile des yeux est porté par this.faceMesh)
     this.organFx = new OrganFxSystem({
       parentGroup: this.faceAnchor.group,
       camera:      this.camera,
@@ -272,7 +385,173 @@ export class GameManager {
     });
     this.organFx.onBlurDisabled = () => this.onToast?.('Flou des yeux coupé pour garder la fluidité', 'info');
 
-    this.onStatus('prêt');
+  }
+
+  // ----------------------------------------------------------------
+  // E.7 — Changer de niveau sans recharger la page
+  // ----------------------------------------------------------------
+
+  /** Détruit les systèmes du niveau et remet la partie à zéro (MindAR, scène et ancres restent). */
+  _teardownLevel() {
+    this.enemySystem?.dispose();
+    this.talismanSystem?.dispose();
+    this.organFx?.dispose();
+    this.organPower?.dispose();
+    this.enemySystem = this.talismanSystem = this.organFx = this.organPower = this.economySystem = null;
+    for (const { marker } of this.towerSlotAnchors) marker.visible = this.debug;
+    this._gameOver   = false;
+    this._victory    = false;
+    this._paused     = false;
+    this._afterStory = null;
+    this._deadOrganIds.clear();
+    this._lastOrganToast  = {};
+    this._lastShieldSound = {};
+    this.waveIndex = 0;
+    this._setPhase('idle');
+  }
+
+  /**
+   * E.7 : rejouer ou passer au niveau suivant, la caméra reste allumée.
+   * L'interface appelle ensuite beginLevel().
+   */
+  switchLevel(level) {
+    if (!this._running) throw new Error('switchLevel() : start() requis');
+    this._teardownLevel();
+    this.level = level;
+    this._createLevelSystems();
+  }
+
+  /** E.7 : retour au menu. Systèmes du niveau détruits, caméra libérée (init() reste fait). */
+  async leaveLevel() {
+    this._running = false;
+    this.renderer?.setAnimationLoop(null);
+    this._teardownLevel();
+    this.level = null;
+    this._stopCamera();
+    this.renderer?.clear(); // pas de dernière image figée derrière le menu
+    this.onStatus('menu');
+  }
+
+  /** Coupe la caméra (le voyant s'éteint) si elle tourne. */
+  _stopCamera() {
+    if (this.mindarThree?.video?.srcObject) this.mindarThree.stop();
+  }
+
+  /**
+   * E.6 : ouverture de la bouche, 0 (fermée) à 1 (grande ouverte), ou null sans visage.
+   * Blendshape `jawOpen` de MediaPipe (fourni par MindAR 1.2.5 dans l'estimation),
+   * sinon écart des lèvres (13–14) rapporté à la largeur du visage (234–454).
+   */
+  _mouthOpenness() {
+    if (!this.faceTracked) return null;
+    const est = this.mindarThree?.getLatestEstimate?.();
+    if (!est) return null;
+    const jaw = est.blendshapes?.categories?.find(c => c.categoryName === 'jawOpen');
+    if (jaw) { this._noteMouthSource('jawOpen'); return jaw.score; }
+    const L = est.metricLandmarks;
+    if (!L?.[454]) return null;
+    const d = (a, b) => Math.hypot(L[a][0] - L[b][0], L[a][1] - L[b][1], L[a][2] - L[b][2]);
+    const width = d(234, 454);
+    if (width < 1e-6) return null;
+    this._noteMouthSource('lèvres');
+    return Math.min(1, d(13, 14) / width / BALANCE.powers.BREATH.lipRatioFull);
+  }
+
+  /**
+   * E.8 : fermeture des yeux, 0 (ouverts) à 1 (fermés), ou null sans visage.
+   * On prend l'œil le MOINS fermé : il faut fermer les deux (un clin d'œil ne compte pas).
+   * Blendshapes `eyeBlinkLeft` / `eyeBlinkRight`, sinon hauteur / largeur de chaque
+   * œil (159–145 / 33–133 et 386–374 / 362–263), ramenée à 0–1 entre `earOpen` et `earClosed`.
+   */
+  _eyesClosed() {
+    if (!this.faceTracked) return null;
+    const est = this.mindarThree?.getLatestEstimate?.();
+    if (!est) return null;
+    const cats = est.blendshapes?.categories;
+    const l = cats?.find(c => c.categoryName === 'eyeBlinkLeft');
+    const r = cats?.find(c => c.categoryName === 'eyeBlinkRight');
+    if (l && r) { this._noteEyesSource('blendshapes'); return Math.min(l.score, r.score); }
+    const L = est.metricLandmarks;
+    if (!L?.[386]) return null;
+    const d = (a, b) => Math.hypot(L[a][0] - L[b][0], L[a][1] - L[b][1], L[a][2] - L[b][2]);
+    const wl = d(33, 133), wr = d(362, 263);
+    if (wl < 1e-6 || wr < 1e-6) return null;
+    const ear = Math.max(d(159, 145) / wl, d(386, 374) / wr);
+    const { earOpen, earClosed } = BALANCE.powers.FREEZE;
+    this._noteEyesSource('paupières');
+    return THREE.MathUtils.clamp((earOpen - ear) / (earOpen - earClosed), 0, 1);
+  }
+
+  _noteEyesSource(src) {
+    if (this._eyesSource === src) return;
+    this._eyesSource = src;
+    console.log(`[BMAD] Temps suspendu : yeux fermés mesurés par ${src === 'blendshapes' ? 'les blendshapes eyeBlink' : "l'ouverture des paupières"}`);
+  }
+
+  /** E.8 : consigne quand un pouvoir vient d'être attrapé. */
+  _toastPowerReady(power) {
+    const def = POWER_DEFS[power];
+    this.onToast?.(`${def.icon} ${def.ready} : ${def.how}`, 'success');
+  }
+
+  /**
+   * E.8 : position d'un organe à l'écran (px CSS, repère de la fenêtre), pour la bulle bonus.
+   * null sans visage suivi.
+   */
+  _organScreen(organId, out) {
+    if (!this.faceTracked) return null;
+    const a = this.organAnchors[organId];
+    if (!a) return null;
+    const v = a.anchor.group.getWorldPosition(_organPos).project(this.camera);
+    if (v.z > 1) return null; // derrière la caméra
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    out.x = rect.left + (v.x + 1) / 2 * rect.width;
+    out.y = rect.top + (1 - v.y) / 2 * rect.height;
+    return out;
+  }
+
+  _noteMouthSource(src) {
+    if (this._mouthSource === src) return;
+    this._mouthSource = src;
+    console.log(`[BMAD] Souffle : ouverture de la bouche mesurée par ${src === 'jawOpen' ? 'le blendshape jawOpen' : "l'écart des lèvres"}`);
+  }
+
+  /** E.6 / E.8 : état des pouvoirs pour l'interface (objet réutilisé). */
+  get powerState() {
+    const p = this.organPower;
+    if (!p) return null;
+    const st = this._powerState;
+    st.selected = p.selected; // null tant que la bulle n'est pas attrapée
+    st.fill     = p.fill;
+    st.charge   = p.charge;
+    st.required = p.killsRequired;
+    st.armed    = p.armed;
+    st.bonus    = p.bonusOut; // jauge pleine, bulle à attraper
+    st.lost     = p.lost;
+    for (const id of Object.keys(POWER_DEFS)) st.available[id] = p.available(id);
+    // Pendant une vague, jeu en cours : bulle affichée, geste écouté
+    const playing = this.phase === 'wave' && !this._paused && !this._gameOver && !this._victory;
+    st.active   = p.armed && playing;
+    st.aiming   = st.active && p.selected === 'BREATH'; // viseur du Souffle
+    const o = p.orb;
+    st.orb.visible = o.visible && playing;
+    st.orb.x    = o.x;
+    st.orb.y    = o.y;
+    st.orb.r    = o.r;
+    st.orb.near = o.near;
+    st.orb.age  = o.age;
+    st.signal   = p.signal;
+    st.trigger  = p.cfg?.trigger ?? 1;
+    st.hold     = p.holdProgress;
+    st.radiusPx = p.aim.radiusPx;
+    st.onFace   = p.aim.hit;
+    st.gust.yaw   = p.head.yaw;
+    st.gust.left  = p.head.left;
+    st.gust.right = p.head.right;
+    // Temps suspendu en cours (rien à afficher une fois la partie finie)
+    st.freezeLeft  = (this._gameOver || this._victory) ? 0 : (this.enemySystem?.freezeLeft ?? 0);
+    st.freezeTotal = this.enemySystem?.freezeTotal ?? 0;
+    return st;
   }
 
   /** E.4 : position d'un landmark suivi, dans l'espace local de faceAnchor. */
@@ -333,6 +612,7 @@ export class GameManager {
     // --- L'organe vient de mourir ---
     this._deadOrganIds.add(organId);
     this.audio.playOrganHit();
+    this.organPower?.onOrganDied(organId); // E.6 / E.8 : son pouvoir est peut-être perdu
 
     if (this.economySystem.isGameOver()) {
       this._triggerGameOver();
@@ -393,11 +673,16 @@ export class GameManager {
 
   async start() {
     if (!this.mindarThree) throw new Error('init() requis avant start()');
+    if (!this.level) throw new Error('setLevel() requis avant start()');
+    if (!this.economySystem) this._createLevelSystems(); // E.7 : après un retour au menu
     this.onStatus('demande caméra…');
     await this.mindarThree.start();
 
-    // Initialise le debug landmarks 3D
-    initDebugLandmarks(this.mindarThree, this.scene, this.camera, this.renderer);
+    // Initialise le debug landmarks 3D (une seule fois : E.7 relance start() sans recharger)
+    if (!this._debugLandmarksReady) {
+      initDebugLandmarks(this.mindarThree, this.scene, this.camera, this.renderer);
+      this._debugLandmarksReady = true;
+    }
     // Optionnel : fallback 2D si tu peux accéder à la vidéo
     // initDebugOverlay2D(document.querySelector('video'));
 
@@ -406,11 +691,109 @@ export class GameManager {
     this.onStatus('tracking actif');
 
     this.renderer.setAnimationLoop((t) => this._update(t));
+    // E.5 : plus d'apparition automatique. L'interface appelle beginLevel()
+    // une fois branchée : récit d'ouverture, puis préparation, et c'est le
+    // joueur qui lance chaque vague (le temps aussi de montrer son visage).
+  }
 
-    // Auto-spawn 3s après start (laisse le temps à MindAR de détecter le visage)
-    setTimeout(() => {
-      if (this._running) this.enemySystem.startWave(TEST_WAVE);
-    }, 3000);
+  // ----------------------------------------------------------------
+  // E.5 — Niveau : récit → préparation → vague → … → victoire
+  // ----------------------------------------------------------------
+
+  /** Choisit le niveau à jouer (avant start). @param {import('../levels/levelFormat.js').Level} level */
+  setLevel(level) {
+    if (this._running) throw new Error('setLevel() doit précéder start()');
+    this.level = level;
+    this.waveIndex = 0;
+    if (this.economySystem) this.economySystem.gold = level.startingGold; // init() déjà fait
+  }
+
+  /** Nombre de vagues du niveau. */
+  get waveCount() { return this.level?.waves.length ?? 0; }
+  /** Numéro de la vague courante (1, 2, …). */
+  get waveNumber() { return this.waveIndex + 1; }
+  /** La vague courante (préparée, en cours ou qui vient de finir). */
+  get currentWave() { return this.level?.waves[this.waveIndex] ?? null; }
+  /** true quand MindAR voit le visage (les anchors sont visibles). */
+  get faceTracked() { return !!this.faceAnchor?.group.visible; }
+
+  _setPhase(phase) {
+    this.phase = phase;
+    this.onPhaseChange?.({ phase, wave: this.waveNumber, total: this.waveCount });
+  }
+
+  /** Commence le niveau (après start(), une fois l'interface branchée). */
+  beginLevel() {
+    if (!this._running || this.phase !== 'idle') return;
+    this.waveIndex = 0;
+    this._showStory('intro', chapterText(this.level, 1), () => this._setPhase('prep'));
+  }
+
+  /**
+   * Affiche un texte de récit, puis `next` quand le joueur continue.
+   * Pas de texte (ou pas d'écran branché) : on passe directement à la suite.
+   */
+  _showStory(kind, text, next) {
+    if (!text?.trim() || !this.onStory) { next(); return; }
+    this._afterStory = next;
+    this._setPhase('story');
+    this.onStory({ kind, text, level: this.level, wave: this.waveNumber, total: this.waveCount });
+  }
+
+  /** Bouton « Continuer » de l'écran de récit. */
+  continueStory() {
+    if (this.phase !== 'story') return;
+    const next = this._afterStory;
+    this._afterStory = null;
+    next?.();
+  }
+
+  /** Bouton « Lancer la vague » (phase de préparation). @returns {boolean} */
+  launchWave() {
+    if (this.phase !== 'prep' || this._gameOver || !this.currentWave) return false;
+    if (!this.faceTracked) return false; // les maux partiraient de nulle part
+    this.audio.playWaveStart();
+    this._setPhase('wave');
+    this.enemySystem.startWave(this.currentWave, this.waveIndex);
+    return true;
+  }
+
+  /** Tous les maux de la vague `index` sont apparus puis morts. */
+  _onWaveCleared(index) {
+    if (this._gameOver || this._victory || index !== this.waveIndex) return;
+
+    // Dernière vague : récit de fin, puis victoire
+    if (this.waveIndex + 1 >= this.waveCount) {
+      this._showStory('outro', this.level.story?.outro, () => this._triggerVictory());
+      return;
+    }
+
+    // Bonus de fin de vague (nourrit l'économie entre les vagues)
+    this.audio.playWaveCleared();
+    const bonus = BALANCE.waveBonus ?? 0;
+    if (bonus > 0) {
+      this.economySystem.reward(bonus);
+      this.onGoldChange?.(this.economySystem.gold);
+    }
+    this.onToast?.(`✓ Vague ${this.waveNumber} terminée${bonus > 0 ? ` · +${bonus}g` : ''}`, 'success');
+
+    this.waveIndex++;
+    this._showStory('chapter', chapterText(this.level, this.waveNumber), () => this._setPhase('prep'));
+  }
+
+  /** E.5 : toutes les vagues sont passées et il reste au moins un organe. */
+  _triggerVictory() {
+    if (this._gameOver || this._victory) return;
+    this._victory = true;
+    this.talismanSystem?.exitPlacementMode();
+    const organs = ORGAN_LIST.map(({ id, label }) => {
+      const { hp = 0, maxHp = 1 } = this.economySystem.organs[id] ?? {};
+      return { id, label, hp, maxHp, alive: hp > 0 };
+    });
+    console.log(`[BMAD] VICTOIRE — ${this.level.title} : ${organs.filter(o => o.alive).length}/4 organes sauvés`);
+    this.audio.playVictory();
+    this._setPhase('victory');
+    this.onVictory?.({ level: this.level, organs });
   }
 
   _update(time) {
@@ -421,12 +804,14 @@ export class GameManager {
     // Mets à jour les positions des landmarks
     updateDebugLandmarks();
 
-    // Pause la logique de jeu (game over ou pause joueur)
-    if (!this._gameOver && !this._paused) {
+    // Pause la logique de jeu (fin de partie, victoire ou pause joueur)
+    if (!this._gameOver && !this._victory && !this._paused) {
       this.enemySystem?.update(dt);
       this.talismanSystem?.update(dt);
       // E.4 : toboggan, les rampants dans la coulée du nez accélèrent
       if (this.enemySystem) this.organFx?.applySlide(this.enemySystem.enemies);
+      // E.6 / E.8 : pouvoirs (jauge, geste du pouvoir choisi → effet), seulement pendant une vague
+      this.organPower?.update(dt, { canFire: this.phase === 'wave', enemies: this.enemySystem?.enemies ?? [] });
       // E.3 : boucliers qui se rechargent → barres du HUD (~10×/s)
       const now = performance.now();
       if (this.economySystem?.shieldsDirty && now - this._lastHealthUpdate > 100) {
@@ -437,6 +822,8 @@ export class GameManager {
     }
     // E.4 : les malus suivent les PV (y compris en pause et après la fin de partie)
     if (this.economySystem) this.organFx?.update(dt, this.economySystem.organs);
+    // E.6 / E.8 : viseur, consignes, Temps suspendu (cachés en pause, hors vague, en fin de partie)
+    if (this.onPowerFrame && this.organPower) this.onPowerFrame(this.powerState);
     this.debugRoutes?.update(dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -607,9 +994,11 @@ export class GameManager {
     const deadLabels = Array.from(this._deadOrganIds, id => this._organLabel(id));
 
     console.log(`[BMAD] GAME OVER — tous les organes détruits : ${deadLabels.join(', ')}`);
+    this.talismanSystem?.exitPlacementMode();
     this.onOrganHealthChange?.(this.economySystem.organs);
     this.audio.playGameOver();
-    this.onGameOver?.(deadLabels);
+    this._setPhase('gameover');
+    this.onGameOver?.(deadLabels, { level: this.level, wave: this.waveNumber, total: this.waveCount });
   }
 
   // ----------------------------------------------------------------
@@ -633,7 +1022,8 @@ export class GameManager {
     this.enemySystem?.dispose();
     this.talismanSystem?.dispose();
     this.organFx?.dispose();
-    if (this.mindarThree) await this.mindarThree.stop();
+    this.organPower?.dispose();
+    this._stopCamera();
     this.onStatus('arrêté');
   }
 }

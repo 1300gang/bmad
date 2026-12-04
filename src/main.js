@@ -5,15 +5,26 @@
 //   - Branche le bouton "Démarrer" → demande caméra → init MindAR
 //   - Affiche le HUD avec un compteur FPS
 //   - Gère les erreurs (permission refusée, https requis, etc.)
+// Story E.5 :
+//   - Choix du niveau (un bouton par niveau, ?level=… le présélectionne)
+//   - Récit, préparation (« Lancer la vague »), victoire
+// Story E.6 :
+//   - Jauge du Souffle sous la bouche, viseur au centre, retour au tir
 // ============================================================
 
 import { GameManager } from './core/GameManager.js';
 import { TALISMAN_LIST, METALS } from './config/talismans.js';
+import { LEVELS, findLevel, nextLevel } from './levels/index.js';
+import { waveComposition } from './levels/levelFormat.js';
+import { resolveMau, mauDrawing } from './config/maux.js';
+import { ARCHETYPES } from './config/archetypes.js';
+import { POWER_DEFS, ORGAN_POWER } from './systems/OrganPowerSystem.js';
+import { Progress } from './core/Progress.js';
 
 // --- Récupère les éléments du DOM (déclarés dans index.html) ---
 const overlay     = document.getElementById('overlay');
 const overlayMsg  = document.getElementById('overlay-msg');
-const startBtn    = document.getElementById('start-btn');
+const levelList   = document.getElementById('level-list');
 const errorMsg    = document.getElementById('error-msg');
 const hud         = document.getElementById('hud');
 const hudStatus   = document.getElementById('hud-status');
@@ -26,32 +37,170 @@ const game = new GameManager({
   onStatus: (msg) => { if (hudStatus) hudStatus.textContent = msg; },
 });
 
-// --- Bouton Démarrer : déclenche le flow complet ---
-// Déverrouillage audio iOS au premier geste utilisateur
-startBtn.addEventListener('click', () => game.audio.unlock(), { once: true });
+// --- E.7 : progression sauvegardée sur l'appareil (niveaux gagnés, Créer / Partager) ---
+const params   = new URLSearchParams(location.search);
+const progress = new Progress({ unlockAll: params.get('unlock') === 'all' });
 
-startBtn.addEventListener('click', async () => {
-  startBtn.disabled = true;
+/** Organes, dans l'ordre du HUD (icônes de la barre de vie). */
+const ORGAN_ICONS = { LEFT_EYE: '👁', RIGHT_EYE: '👁', NOSE: '👃', MOUTH: '👄' };
+
+// --- E.7 : menu — accueil (Jouer / Créer / Partager), niveaux, « bientôt » ---
+const views = {
+  home:   document.getElementById('menu-home'),
+  levels: document.getElementById('menu-levels'),
+  soon:   document.getElementById('menu-soon'),
+};
+const playBtn    = document.getElementById('menu-play');
+const createBtn  = document.getElementById('menu-create');
+const shareBtn   = document.getElementById('menu-share');
+const storageMsg = document.getElementById('storage-msg');
+const OVERLAY_HINT = 'Choisis un niveau. La caméra sera demandée au lancement.';
+
+/** Créer et Partager, une fois débloqués : les éditeurs arrivent en phases 2 et 3. */
+const SOON = {
+  create: {
+    title: 'Créer',
+    text: "Ici, tu dessineras tes propres maux (photo d'un dessin sur papier, ou au doigt) " +
+          'et tu inventeras tes niveaux, avec leur histoire.',
+  },
+  share: {
+    title: 'Partager',
+    text: 'Ici, tu enverras tes niveaux à tes proches. Seul le niveau part : dessins, règles et textes. ' +
+          'Jamais ton visage.',
+  },
+};
+
+function showView(name) {
+  for (const [key, el] of Object.entries(views)) el.classList.toggle('hidden', key !== name);
+  errorMsg.classList.add('hidden');
+}
+
+/** Accueil : état de chaque entrée (verrouillée avec sa condition, ou ouverte). */
+function renderHome() {
+  const won = progress.wonCount(LEVELS);
+  setEntry(playBtn, false, won === 0
+    ? `${LEVELS.length} niveau${LEVELS.length > 1 ? 'x' : ''}`
+    : `${won} / ${LEVELS.length} niveau${won > 1 ? 'x' : ''} gagné${won > 1 ? 's' : ''}`);
+  setEntry(createBtn, !progress.createUnlocked, progress.createUnlocked
+    ? 'Dessine tes maux, invente tes niveaux'
+    : '🔒 Gagne un niveau pour débloquer');
+  setEntry(shareBtn, !progress.shareUnlocked, progress.shareUnlocked
+    ? 'Envoie tes niveaux'
+    : '🔒 Termine un niveau que tu as créé pour débloquer');
+  storageMsg.classList.toggle('hidden', progress.persistent);
+}
+
+function setEntry(btn, locked, sub) {
+  btn.classList.toggle('menu-locked', locked);
+  btn.setAttribute('aria-disabled', String(locked));
+  btn.querySelector('.menu-entry-sub').textContent = sub;
+}
+
+/** Entrée verrouillée touchée : petite secousse, la condition est déjà écrite dessous. */
+function nudge(btn) {
+  btn.classList.remove('menu-nudge');
+  void btn.offsetWidth;
+  btn.classList.add('menu-nudge');
+}
+
+function openSoon(kind, btn, unlocked) {
+  if (!unlocked) { nudge(btn); return; }
+  document.getElementById('soon-title').textContent = SOON[kind].title;
+  document.getElementById('soon-text').textContent  = SOON[kind].text;
+  showView('soon');
+}
+
+playBtn.addEventListener('click', () => { renderLevelList(); showView('levels'); });
+createBtn.addEventListener('click', () => openSoon('create', createBtn, progress.createUnlocked));
+shareBtn.addEventListener('click', () => openSoon('share', shareBtn, progress.shareUnlocked));
+document.querySelectorAll('.menu-back').forEach(btn => btn.addEventListener('click', () => {
+  renderHome();
+  showView('home');
+}));
+
+// --- E.5 / E.7 : liste des niveaux, débloqués un par un ---
+
+/** Niveau mis en avant : celui de l'adresse (?level=…), puis le suivant après une victoire. */
+let highlightId = findLevel(params.get('level'))?.id ?? null;
+
+function renderLevelList() {
+  levelList.replaceChildren();
+  const unlockedAt = (i) => progress.isLevelUnlocked(LEVELS, i);
+  // Sinon : le premier niveau débloqué pas encore gagné
+  let hi = LEVELS.findIndex((l, i) => l.id === highlightId && unlockedAt(i));
+  if (hi < 0) hi = LEVELS.findIndex((l, i) => unlockedAt(i) && !progress.hasWon(l.id));
+  if (hi < 0) hi = 0;
+
+  LEVELS.forEach((level, i) => {
+    const unlocked = unlockedAt(i);
+    const won = progress.hasWon(level.id);
+    const btn = document.createElement('button');
+    btn.className = 'level-btn'
+      + (i === hi ? ' level-btn-selected' : '')
+      + (won ? ' level-btn-won' : '')
+      + (unlocked ? '' : ' level-btn-locked');
+    btn.innerHTML = '<span class="level-num"></span><span class="level-title"></span><span class="level-meta"></span>';
+    // textContent : un niveau partagé (phase 3) ne doit jamais injecter de HTML
+    btn.querySelector('.level-num').textContent = won ? '✓' : unlocked ? String(i + 1) : '🔒';
+    btn.querySelector('.level-title').textContent = level.title;
+    btn.querySelector('.level-meta').textContent = unlocked
+      ? `${level.waves.length} vague${level.waves.length > 1 ? 's' : ''}`
+      : `Gagne « ${LEVELS[i - 1].title} »`;
+    btn.disabled = !unlocked;
+    btn.addEventListener('click', () => startLevel(level));
+    levelList.appendChild(btn);
+  });
+}
+
+renderHome();
+renderLevelList();
+showView(highlightId ? 'levels' : 'home'); // ?level=… : directement la liste des niveaux
+if (LEVELS.length === 0) showError('Aucun niveau valide : voir la console.');
+
+let starting = false;
+let initDone = false;
+let uiReady  = false;
+
+/** E.7 : chaque partie de l'interface remet son état à zéro pour un nouveau niveau. */
+const levelResets = [];
+function resetLevelUI() { for (const reset of levelResets) reset(); }
+
+/** Interface du jeu : écouteurs branchés une seule fois, même après un retour au menu. */
+function setupUIOnce() {
+  startFpsCounter();
+  setupCalibrationPanel();
+  setupPositioningPanel();
+  setupTalismanUI();
+  setupOrganUI();
+  setupHUD();
+  setupLevelFlow();
+  setupPowerUI();
+}
+
+/** Lance un niveau depuis le menu : init (une fois), caméra, HUD, puis récit d'ouverture. */
+async function startLevel(level) {
+  if (starting) return;
+  starting = true;
+  // Déverrouillage audio iOS au premier geste utilisateur
+  game.audio.unlock();
+  levelList.querySelectorAll('button').forEach(b => { b.disabled = true; });
   errorMsg.classList.add('hidden');
   overlayMsg.textContent = 'Initialisation…';
 
   try {
-    await game.init();
+    game.setLevel(level);
+    if (!initDone) { await game.init(); initDone = true; }
     await game.start();
 
-    // Tout va bien : on cache l'overlay et on affiche le HUD
+    // Tout va bien : on cache le menu et on affiche le HUD
     overlay.classList.add('hidden');
     hud.classList.remove('hidden');
-
-    startFpsCounter();
-    setupCalibrationPanel();
-    setupPositioningPanel();
-    setupTalismanUI();
-    setupOrganUI();
-    setupHUD();
+    if (!uiReady) { setupUIOnce(); uiReady = true; }
+    resetLevelUI();
+    game.beginLevel();
   } catch (err) {
     console.error('[BMAD] Erreur au démarrage :', err);
-    startBtn.disabled = false;
+    renderLevelList();
 
     // Messages d'erreur lisibles
     if (err?.name === 'NotAllowedError') {
@@ -70,8 +219,30 @@ startBtn.addEventListener('click', async () => {
       const detail = err?.message || err?.name || String(err) || 'inconnue';
       showError(`Erreur au démarrage : ${detail}. Ouvre la console pour plus de détails.`);
     }
+  } finally {
+    starting = false;
+    overlayMsg.textContent = OVERLAY_HINT;
   }
-});
+}
+
+/** E.7 : rejouer ou niveau suivant, sans recharger la page ni redemander la caméra. */
+function playLevel(level) {
+  game.switchLevel(level);
+  resetLevelUI();
+  game.beginLevel();
+}
+
+/** E.7 : retour au menu. La caméra est coupée jusqu'au prochain niveau. */
+async function backToMenu() {
+  game.audio.playUIClick();
+  hud.classList.add('hidden');
+  await game.leaveLevel();
+  resetLevelUI();
+  renderHome();
+  renderLevelList();
+  showView('home');
+  overlay.classList.remove('hidden');
+}
 
 // --- Gestion d'erreur générique ---
 function showError(message) {
@@ -297,9 +468,15 @@ function setupTalismanUI() {
   }
   refreshGold();
   game.onGoldChange = refreshGold;
+  // E.7 : nouveau niveau → or de départ, plus de mode placement
+  levelResets.push(() => {
+    refreshGold();
+    game.onPlacementModeChange({ active: false });
+  });
 
   // --- Mode placement actif/inactif ---
   game.onPlacementModeChange = ({ active, type }) => {
+    hud.classList.toggle('hud-placing', active); // E.5 : cache la préparation de vague
     bar.classList.toggle('hidden', active);
     placementBar.classList.toggle('hidden', !active);
     if (active && type) setHint(`${type.label} (${type.verb}) — touche ton visage`);
@@ -353,9 +530,10 @@ function setupTalismanUI() {
 
 // --- Barres de vie des organes + Game Over (C.3) ---
 function setupOrganUI() {
-  const gameOverEl  = document.getElementById('game-over');
-  const gameOverMsg = document.getElementById('game-over-msg');
-  const restartBtn  = document.getElementById('restart-btn');
+  const gameOverEl    = document.getElementById('game-over');
+  const gameOverMsg   = document.getElementById('game-over-msg');
+  const gameOverLevel = document.getElementById('game-over-level');
+  const restartBtn    = document.getElementById('restart-btn');
 
   // Récupère les éléments de chaque organe (fill-bar, wrap, icône)
   const fills    = {};
@@ -428,8 +606,12 @@ function setupOrganUI() {
     }));
   }
 
-  // Initialise les barres à 100 % dès que le jeu démarre
+  // Initialise les barres à 100 % dès que le jeu démarre (E.7 : et à chaque nouveau niveau)
   updateBars(game.getOrgans());
+  levelResets.push(() => {
+    updateBars(game.getOrgans());
+    gameOverEl.classList.add('hidden');
+  });
 
   // Feedback immédiat sur coup (non throttlé) — flash visuel
   game.onOrganHit = (organId) => {
@@ -443,27 +625,25 @@ function setupOrganUI() {
   game.onOrganHealthChange = (organs) => updateBars(organs);
 
   // Game Over (E.1) — seulement quand tous les organes sont détruits
-  game.onGameOver = (deadLabels) => {
+  game.onGameOver = (deadLabels, { level, wave, total }) => {
     const order = deadLabels.length > 1
       ? `${deadLabels.slice(0, -1).join(', ')}, puis ${deadLabels.at(-1)}`
       : (deadLabels[0] ?? '');
     gameOverMsg.textContent = `Tous tes organes ont été détruits : ${order}.`;
+    gameOverLevel.textContent = `${level.title} · vague ${wave}/${total}`;
     gameOverEl.classList.remove('hidden');
   };
 
-  // Bouton Rejouer → rechargement simple
-  restartBtn.addEventListener('click', () => location.reload());
+  // E.7 : Rejouer (sans recharger, la caméra reste allumée) ou retour au menu
+  restartBtn.addEventListener('click', () => { game.audio.playUIClick(); playLevel(game.level); });
+  document.getElementById('gameover-menu').addEventListener('click', () => backToMenu());
 }
 
 // --- HUD principal (D.2) — pause, mute, toasts, vague ---
 function setupHUD() {
-  const hudWave        = document.getElementById('hud-wave');
   const pauseBtn       = document.getElementById('btn-pause');
   const muteBtn        = document.getElementById('btn-mute');
   const toastContainer = document.getElementById('toast-container');
-
-  // Vague courante (valeur initiale ; sera mise à jour si onWaveChange est câblé plus tard)
-  if (hudWave) hudWave.textContent = `Vague ${game.waveNumber}`;
 
   // ---- Slider vitesse ennemis ----
   const speedSlider = document.getElementById('speed-slider');
@@ -512,6 +692,14 @@ function setupHUD() {
     muteBtn.textContent = muted ? '🔇' : '🔊';
   });
 
+  // ---- E.7 : nouveau niveau → pas en pause, vitesse du curseur, plus de toasts ----
+  levelResets.push(() => {
+    pauseBtn.textContent = '⏸';
+    game.setEnemySpeed(parseFloat(speedSlider.value));
+    toastContainer.replaceChildren();
+    debugRoutesBtn?.classList.toggle('hud-btn-active', !!game.debugRoutes?.enabled);
+  });
+
   // ---- Système de toasts ----
   /**
    * Affiche un toast centré sous la barre supérieure.
@@ -533,6 +721,391 @@ function setupHUD() {
       setTimeout(cleanup, 400);
     }, 2000);
   };
+}
+
+// --- E.5 : récit, préparation des vagues, victoire ---
+function setupLevelFlow() {
+  const hudWave      = document.getElementById('hud-wave');
+  const prep         = document.getElementById('wave-prep');
+  const preview      = document.getElementById('wave-preview');
+  const launchBtn    = document.getElementById('wave-launch');
+  const storyEl      = document.getElementById('story-screen');
+  const storyKicker  = document.getElementById('story-kicker');
+  const storyText    = document.getElementById('story-text');
+  const storyBtn     = document.getElementById('story-continue');
+  const victoryEl    = document.getElementById('victory');
+  const victoryLevel = document.getElementById('victory-level');
+  const victoryOrgs  = document.getElementById('victory-organs');
+  const victoryMsg   = document.getElementById('victory-msg');
+  const nextBtn      = document.getElementById('victory-next');
+  const replayBtn    = document.getElementById('victory-replay');
+  const menuBtn      = document.getElementById('victory-menu');
+  const unlockEl     = document.getElementById('victory-unlock');
+
+  // ---- Vague courante dans le HUD : « Vague 2/5 » ----
+  const syncWavePill = ({ phase, wave, total }) => {
+    hudWave.textContent = `Vague ${wave}/${total}`;
+    hudWave.classList.toggle('hud-pill-prep', phase === 'prep');
+  };
+  syncWavePill({ phase: game.phase, wave: game.waveNumber, total: game.waveCount });
+
+  // ---- E.7 : nouveau niveau → écrans de récit / victoire / préparation fermés ----
+  levelResets.push(() => {
+    syncWavePill({ phase: game.phase, wave: game.waveNumber, total: game.waveCount });
+    storyEl.classList.add('hidden');
+    victoryEl.classList.add('hidden');
+    prep.classList.add('hidden');
+    clearInterval(faceTimer);
+    faceTimer = null;
+  });
+
+  // ---- Préparation : composition de la prochaine vague + bouton ----
+  function renderPreview() {
+    preview.replaceChildren();
+    const label = document.createElement('span');
+    label.className = 'wave-preview-label';
+    label.textContent = `Vague ${game.waveNumber}/${game.waveCount}`;
+    preview.appendChild(label);
+    for (const { maux, count } of waveComposition(game.currentWave)) {
+      const mau = resolveMau(maux);
+      if (!mau) continue;
+      const item = document.createElement('span');
+      item.className = 'wave-mau';
+      const img = document.createElement('img');
+      img.src = mauDrawing(mau);
+      img.alt = mau.name ?? ARCHETYPES[mau.archetype]?.label ?? '';
+      img.title = img.alt;
+      item.append(img, `×${count}`);
+      preview.appendChild(item);
+    }
+  }
+
+  // Le bouton attend que le visage soit vu (sinon les maux partiraient de nulle part)
+  let faceTimer = null;
+  const syncLaunch = () => {
+    const ready = game.faceTracked;
+    launchBtn.disabled = !ready;
+    launchBtn.textContent = ready ? `▶ Lancer la vague ${game.waveNumber}` : 'Montre ton visage…';
+  };
+
+  launchBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (game.launchWave()) game.audio.playUIClick();
+  });
+
+  // ---- Récit ----
+  let storyShownAt = 0;
+  game.onStory = ({ kind, text, level, wave, total }) => {
+    storyKicker.textContent =
+      kind === 'intro'   ? level.title :
+      kind === 'chapter' ? `Vague ${wave} / ${total}` :
+                           'Fin';
+    // Texte brut : une ligne vide sépare deux paragraphes (textContent, jamais de HTML)
+    storyText.replaceChildren(...text.trim().split(/\n\s*\n/).map(par => {
+      const p = document.createElement('p');
+      p.textContent = par.trim();
+      return p;
+    }));
+    storyEl.classList.remove('hidden');
+    storyShownAt = performance.now();
+  };
+
+  storyBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    // Petit délai de garde : un tap destiné à autre chose ne fait pas sauter le texte
+    if (performance.now() - storyShownAt < 400) return;
+    game.audio.playUIClick();
+    storyEl.classList.add('hidden');
+    game.continueStory();
+  });
+
+  // ---- Changements de phase ----
+  game.onPhaseChange = (state) => {
+    syncWavePill(state);
+    const isPrep = state.phase === 'prep';
+    prep.classList.toggle('hidden', !isPrep);
+    clearInterval(faceTimer);
+    faceTimer = null;
+    if (isPrep) {
+      renderPreview();
+      syncLaunch();
+      faceTimer = setInterval(syncLaunch, 250);
+    }
+  };
+
+  // ---- Victoire : organes sauvés ----
+  game.onVictory = ({ level, organs }) => {
+    victoryLevel.textContent = level.title;
+    victoryOrgs.replaceChildren(...organs.map(o => {
+      const card = document.createElement('div');
+      card.className = 'victory-organ' + (o.alive ? '' : ' victory-organ-dead');
+      const icon = document.createElement('span');
+      icon.className = 'victory-organ-icon';
+      icon.textContent = ORGAN_ICONS[o.id] ?? '•';
+      const name = document.createElement('span');
+      name.className = 'victory-organ-name';
+      name.textContent = o.label;
+      const state = document.createElement('span');
+      state.className = 'victory-organ-state';
+      state.textContent = o.alive ? `${Math.round(100 * o.hp / o.maxHp)} %` : 'détruit';
+      card.append(icon, name, state);
+      return card;
+    }));
+    const saved = organs.filter(o => o.alive).length;
+    victoryMsg.textContent = saved === organs.length
+      ? 'Tous tes organes sont saufs.'
+      : `${saved} organe${saved > 1 ? 's' : ''} sur ${organs.length} sauvé${saved > 1 ? 's' : ''}.`;
+
+    const next = nextLevel(level.id);
+    nextBtn.classList.toggle('hidden', !next);
+    if (next) nextBtn.textContent = `Niveau suivant : ${next.title}`;
+    else victoryMsg.textContent += ' Tu as traversé tous les niveaux.';
+
+    // E.7 : progression sauvegardée, et ce que cette victoire débloque
+    const { firstWin, create } = progress.recordWin(level.id);
+    const unlocks = [];
+    if (firstWin && next) unlocks.push(`🔓 Niveau débloqué : ${next.title}`);
+    if (create) unlocks.push('🔓 Créer est débloqué dans le menu');
+    unlockEl.replaceChildren(...unlocks.map(text => {
+      const p = document.createElement('p');
+      p.textContent = text;
+      return p;
+    }));
+    unlockEl.classList.toggle('hidden', unlocks.length === 0);
+    highlightId = (next ?? level).id;
+
+    // E.7 : sans recharger la page (la caméra reste allumée), ou retour au menu
+    nextBtn.onclick   = () => { game.audio.playUIClick(); if (next) playLevel(next); };
+    replayBtn.onclick = () => { game.audio.playUIClick(); playLevel(level); };
+    menuBtn.onclick   = () => backToMenu();
+
+    victoryEl.classList.remove('hidden');
+  };
+}
+
+// --- E.6 / E.8 : pouvoirs — jauge, bulle bonus, viseur, consignes, effets ---
+function setupPowerUI() {
+  const reticle   = document.getElementById('breath-reticle');
+  const zone      = reticle.querySelector('.breath-zone');
+  const open      = reticle.querySelector('.breath-open');
+  const hint      = document.getElementById('power-hint');
+  const hintText  = hint.querySelector('.power-hint-text');
+  const hintLeft  = hint.querySelector('.power-hint-left');
+  const hintRight = hint.querySelector('.power-hint-right');
+  const hintBar   = hint.querySelector('.power-hint-progress > div');
+  const freezeEl  = document.getElementById('freeze-overlay');
+  const freezeTxt = freezeEl.querySelector('.freeze-timer span');
+  const hudEl     = document.getElementById('hud');
+  const orbEl     = document.getElementById('power-orb');
+  const orbIcon   = orbEl.querySelector('.power-orb-icon');
+
+  // Lignes des organes du HUD : celles du pouvoir attrapé sont mises en évidence
+  const rows = {}, icons = {};
+  for (const id of Object.keys(ORGAN_POWER)) {
+    const row = document.getElementById('bar-' + id)?.closest('.organ-hp');
+    if (!row) continue;
+    rows[id] = row;
+    icons[id] = document.getElementById('icon-' + id);
+  }
+
+  // Jauge commune, sous les organes : ✨ tant qu'aucun pouvoir n'est attrapé, puis l'icône du pouvoir
+  const gaugeRow  = document.getElementById('power-row');
+  const gaugeIcon = document.getElementById('power-icon');
+  const gauge     = document.getElementById('power-bar');
+  const gaugeFill = gauge.firstElementChild;
+
+  game.onPowerChange = (st) => {
+    const def = st.selected ? POWER_DEFS[st.selected] : null;
+    gaugeIcon.textContent = def ? def.icon : '✨';
+    gaugeRow.title = def ? `Pouvoir prêt : ${def.name}` : 'Bonus : jauge des pouvoirs';
+    gaugeFill.style.width = (100 * st.fill) + '%';
+    gauge.classList.toggle('power-bar-ready', st.armed || st.bonus);
+    gauge.classList.toggle('power-bar-lost', st.lost);
+    gaugeIcon.classList.toggle('organ-icon-ready', st.armed || st.bonus);
+    for (const [id, row] of Object.entries(rows)) {
+      const mine = !!def && ORGAN_POWER[id] === st.selected;
+      row.classList.toggle('power-selected', mine && st.armed);
+      icons[id]?.classList.toggle('organ-icon-ready', mine && st.armed);
+    }
+  };
+  game.onPowerChange(game.powerState);
+
+  // Chaque image : bulle bonus, viseur du Souffle, consigne (bulle, yeux, nez), Temps suspendu
+  let shown = false, lastZone = -1, hintShown = false, hintPower = null, freezeShown = false;
+  let orbShown = false, orbNear = undefined;
+
+  // E.7 : nouveau niveau → jauge vide, pas de pouvoir, plus rien d'affiché
+  levelResets.push(() => {
+    shown = hintShown = freezeShown = orbShown = false;
+    hintPower = null;
+    orbNear = undefined;
+    lastZone = -1;
+    reticle.classList.add('hidden');
+    hint.classList.add('hidden');
+    freezeEl.classList.add('hidden');
+    orbEl.classList.add('hidden');
+    hudEl.querySelectorAll('.gust-sweep, .breath-burst, .orb-catch, .orb-fly').forEach(el => el.remove());
+    arContainer.classList.remove('shake');
+    const st = game.powerState; // null au menu (systèmes du niveau détruits)
+    if (st) game.onPowerChange(st);
+  });
+  game.onPowerFrame = (st) => {
+    // E.8 : bulle bonus — suit sa position ; montre le pouvoir de l'organe qui s'en approche
+    const o = st.orb;
+    if (o.visible !== orbShown) {
+      orbShown = o.visible;
+      orbEl.classList.toggle('hidden', !orbShown);
+      if (orbShown) { // réapparition : petite animation d'entrée
+        orbEl.classList.remove('power-orb-in');
+        void orbEl.offsetWidth;
+        orbEl.classList.add('power-orb-in');
+      }
+    }
+    if (orbShown) {
+      orbEl.style.setProperty('--r', o.r + 'px');
+      orbEl.style.transform = `translate(${(o.x - o.r).toFixed(1)}px, ${(o.y - o.r).toFixed(1)}px)`;
+      if (o.near !== orbNear) {
+        orbNear = o.near;
+        orbIcon.textContent = orbNear ? POWER_DEFS[orbNear].icon : '✨';
+        orbEl.classList.toggle('power-orb-near', !!orbNear);
+      }
+    }
+
+    // Souffle : la zone a la taille réelle de l'effet à la profondeur du visage ;
+    // le disque intérieur grandit avec l'ouverture de la bouche (plein = seuil atteint)
+    if (st.aiming !== shown) {
+      shown = st.aiming;
+      reticle.classList.toggle('hidden', !shown);
+    }
+    if (shown) {
+      const size = Math.round(Math.max(48, Math.min(260, 2 * st.radiusPx)));
+      if (size !== lastZone) { lastZone = size; reticle.style.setProperty('--zone', size + 'px'); }
+      const k = Math.min(1, st.signal / st.trigger);
+      open.style.transform = `translate(-50%, -50%) scale(${(0.15 + 0.85 * k).toFixed(3)})`;
+      reticle.classList.toggle('breath-charging', k >= 1);
+      zone.classList.toggle('breath-off-face', !st.onFace);
+    }
+
+    // Bulle à attraper, yeux, nez : consigne en bas de l'écran
+    const want = orbShown ? 'BONUS' : (st.active && st.selected !== 'BREATH' ? st.selected : null);
+    if (!!want !== hintShown) {
+      hintShown = !!want;
+      hint.classList.toggle('hidden', !want);
+    }
+    if (want) {
+      if (hintPower !== want) {
+        hintPower = want;
+        hint.dataset.power = hintPower;
+        hintText.textContent = hintPower === 'BONUS' ? '✨ Touche la bulle : œil, nez ou bouche'
+          : hintPower === 'FREEZE' ? '⏳ Ferme les yeux' : `${POWER_DEFS.GUST.icon} Tourne la tête`;
+        if (hintPower === 'BONUS') hintBar.style.width = '0%';
+      }
+    }
+    if (want && want !== 'BONUS') {
+      const k = Math.min(1, st.signal / st.trigger);
+      // Barre : approche du seuil (40 %), puis temps de maintien (60 %)
+      hintBar.style.width = (100 * (k < 1 ? 0.4 * k : 0.4 + 0.6 * st.hold)).toFixed(1) + '%';
+      if (hintPower === 'GUST') {
+        const right = st.gust.yaw >= 0;
+        hint.style.setProperty('--k-right', right ? k.toFixed(2) : 0);
+        hint.style.setProperty('--k-left', right ? 0 : k.toFixed(2));
+        hintLeft.classList.toggle('power-hint-hot', !right && k >= 1);
+        hintRight.classList.toggle('power-hint-hot', right && k >= 1);
+        hintLeft.lastChild.textContent = st.gust.left;
+        hintRight.firstChild.textContent = st.gust.right;
+      }
+    }
+
+    // Temps suspendu : voile + compte à rebours (s'efface sur la dernière demi-seconde)
+    const frozen = st.freezeLeft > 0;
+    if (frozen !== freezeShown) {
+      freezeShown = frozen;
+      freezeEl.classList.toggle('hidden', !frozen);
+    }
+    if (frozen) {
+      freezeTxt.textContent = st.freezeLeft.toFixed(1).replace('.', ',');
+      freezeEl.style.opacity = Math.min(1, st.freezeLeft / 0.5).toFixed(2);
+    }
+  };
+
+  // E.8 : bulle attrapée — éclat sur place, puis l'icône du pouvoir file vers la jauge
+  game.onPowerCaught = ({ power, x, y }) => {
+    orbShown = false;
+    orbEl.classList.add('hidden');
+    const pop = document.createElement('div');
+    pop.className = 'orb-catch';
+    pop.style.left = x + 'px';
+    pop.style.top = y + 'px';
+    hudEl.appendChild(pop);
+    setTimeout(() => pop.remove(), 700);
+
+    const fly = document.createElement('div');
+    fly.className = 'orb-fly';
+    fly.textContent = POWER_DEFS[power].icon;
+    fly.style.left = x + 'px';
+    fly.style.top = y + 'px';
+    hudEl.appendChild(fly);
+    const r = gaugeIcon.getBoundingClientRect();
+    const dx = r.left + r.width / 2 - x, dy = r.top + r.height / 2 - y;
+    const anim = fly.animate?.([
+      { transform: 'translate(-50%, -50%) scale(1.8)', opacity: 1 },
+      { transform: 'translate(-50%, -50%) scale(2.2)', opacity: 1, offset: 0.25 },
+      { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.8)`, opacity: 0.9 },
+    ], { duration: 750, easing: 'cubic-bezier(.5,0,.3,1)' });
+    const done = () => {
+      fly.remove();
+      gaugeIcon.classList.remove('power-icon-land');
+      void gaugeIcon.offsetWidth;
+      gaugeIcon.classList.add('power-icon-land');
+      setTimeout(() => gaugeIcon.classList.remove('power-icon-land'), 500); // puis la pulsation reprend
+    };
+    if (anim) anim.onfinish = done; else done();
+    setTimeout(() => fly.remove(), 1200);
+  };
+
+  game.onPowerFired = (d) => {
+    if (d.power === 'BREATH') {
+      // Onde qui part du viseur + petite secousse de l'écran
+      const burst = document.createElement('div');
+      burst.className = 'breath-burst';
+      burst.style.setProperty('--zone', (lastZone > 0 ? lastZone : 120) + 'px');
+      hudEl.appendChild(burst);
+      burst.addEventListener('animationend', () => burst.remove(), { once: true });
+      setTimeout(() => burst.remove(), 1000);
+      shake();
+      game.onToast?.(d.touched > 0
+        ? `💨 Souffle ! ${d.touched} mau${d.touched > 1 ? 'x' : ''} touché${d.touched > 1 ? 's' : ''}`
+        : '💨 Souffle dans le vide', d.touched > 0 ? 'success' : 'info');
+    } else if (d.power === 'FREEZE') {
+      freezeEl.classList.remove('freeze-flash');
+      void freezeEl.offsetWidth;
+      freezeEl.classList.add('freeze-flash'); // le compte à rebours suffit, pas de toast
+    } else {
+      // Traînées de vent du centre vers le côté regardé
+      const sweep = document.createElement('div');
+      sweep.className = 'gust-sweep';
+      sweep.style.setProperty('--dir', d.side);
+      for (let i = 0; i < 10; i++) {
+        const streak = document.createElement('i');
+        streak.style.top = (22 + Math.random() * 56).toFixed(1) + '%';
+        streak.style.animationDelay = (Math.random() * 0.15).toFixed(2) + 's';
+        sweep.appendChild(streak);
+      }
+      hudEl.appendChild(sweep);
+      setTimeout(() => sweep.remove(), 1000);
+      shake();
+      game.onToast?.(d.touched > 0
+        ? `${POWER_DEFS.GUST.icon} Bourrasque ! ${d.touched} mau${d.touched > 1 ? 'x' : ''} chassé${d.touched > 1 ? 's' : ''}`
+        : `${POWER_DEFS.GUST.icon} Bourrasque dans le vide`, d.touched > 0 ? 'success' : 'info');
+    }
+  };
+
+  function shake() {
+    arContainer.classList.remove('shake');
+    void arContainer.offsetWidth;
+    arContainer.classList.add('shake');
+    arContainer.addEventListener('animationend', () => arContainer.classList.remove('shake'), { once: true });
+  }
 }
 
 // --- Stop propre quand on quitte la page (libère la caméra) ---

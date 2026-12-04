@@ -41,6 +41,7 @@ Objectif : une tranche jouable qui prouve que c'est amusant, avec l'architecture
 | [E.5](../stories/E.5.story.md) | Niveaux, vagues, victoire et textes de récit |
 | [E.6](../stories/E.6.story.md) | Pouvoir d'organe : le Souffle (bouche) |
 | [E.7](../stories/E.7.story.md) | Menu principal Jouer / Créer / Partager |
+| [E.8](../stories/E.8.story.md) | Pouvoirs des yeux (Temps suspendu) et du nez (Bourrasque), bulle bonus à attraper avec l'organe du pouvoir *(avancé depuis la phase 4, fait avant E.7)* |
 
 L'ordre des numéros est l'ordre d'implémentation conseillé.
 La story **B.3** (modèles GLB) est **abandonnée** : les maux seront des dessins 2D, pas des modèles 3D.
@@ -67,7 +68,7 @@ Débloqué après la victoire sur un premier niveau.
 - **Talismans combinatoires** (voir § 4).
 - **Animations personnalisées** dans l'éditeur numérique (images clés dessinées).
 - **Conseil dynamique** : règles simples qui analysent les vagues (« beaucoup de mouches → un talisman anti-volants ? »). Suggestions facultatives.
-- **Pouvoirs des yeux et du nez.**
+- ~~**Pouvoirs des yeux et du nez.**~~ Avancés en phase 1 (E.8).
 - **Soins** : régénération lente ou soins pour effacer les malus.
 - **Passerelle avec Portrait Augmenté** : réutiliser ses dessins, ou relier un récit à un niveau.
 

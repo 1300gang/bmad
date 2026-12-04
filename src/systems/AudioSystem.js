@@ -92,6 +92,79 @@ export class AudioSystem {
   }
 
   // -------------------------------------------------------
+  // Souffle (E.6)
+  // -------------------------------------------------------
+
+  /** Jauge pleine : appel clair qui monte */
+  playBreathReady() {
+    this._tone({ freq: 587, type: 'sine', attack: 0.02, sustain: 0.08, release: 0.2, gain: 0.12, freqEnd: 880 });
+    this._tone({ freq: 880, type: 'sine', attack: 0.02, sustain: 0.10, release: 0.3, gain: 0.10, delay: 0.12, freqEnd: 1175 });
+  }
+
+  /** Tir : grand souffle + coup sourd */
+  playBreath() {
+    this._noise({ duration: 0.55, filterFreq: 900, gain: 0.32 });
+    this._noise({ duration: 0.3, filterFreq: 2600, gain: 0.12, delay: 0.05 });
+    this._tone({ freq: 110, type: 'sine', attack: 0.005, sustain: 0.08, release: 0.3, gain: 0.32, freqEnd: 45 });
+  }
+
+  // -------------------------------------------------------
+  // Temps suspendu et Bourrasque (E.8)
+  // -------------------------------------------------------
+
+  /** Temps suspendu : cloche cristalline qui se fige (on a les yeux fermés : le son prévient) */
+  playFreeze() {
+    this._tone({ freq: 1760, type: 'sine', attack: 0.003, sustain: 0.05, release: 0.9, gain: 0.14 });
+    this._tone({ freq: 2637, type: 'sine', attack: 0.003, sustain: 0.03, release: 0.7, gain: 0.08, delay: 0.02 });
+    this._tone({ freq: 440, type: 'triangle', attack: 0.01, sustain: 0.12, release: 0.5, gain: 0.18, freqEnd: 110 });
+  }
+
+  /** Fin du Temps suspendu : le temps reprend, petit glissando qui remonte */
+  playUnfreeze() {
+    this._tone({ freq: 220, type: 'triangle', attack: 0.02, sustain: 0.08, release: 0.2, gain: 0.16, freqEnd: 660 });
+    this._noise({ duration: 0.18, filterFreq: 3000, gain: 0.08, delay: 0.05 });
+  }
+
+  /** Bulle bonus (E.8) : petit scintillement qui monte quand elle apparaît */
+  playBonus() {
+    this._tone({ freq: 1319, type: 'sine', attack: 0.004, sustain: 0.03, release: 0.18, gain: 0.09 });
+    this._tone({ freq: 1760, type: 'sine', attack: 0.004, sustain: 0.03, release: 0.2, gain: 0.08, delay: 0.07 });
+    this._tone({ freq: 2349, type: 'sine', attack: 0.004, sustain: 0.04, release: 0.3, gain: 0.07, delay: 0.14 });
+  }
+
+  /** Bourrasque : coup de vent qui passe */
+  playGust() {
+    this._noise({ duration: 0.7, filterFreq: 1800, gain: 0.3 });
+    this._noise({ duration: 0.4, filterFreq: 600, gain: 0.22, delay: 0.08 });
+    this._tone({ freq: 90, type: 'sine', attack: 0.01, sustain: 0.1, release: 0.35, gain: 0.2, freqEnd: 50 });
+  }
+
+  // -------------------------------------------------------
+  // Vagues et niveau (E.5)
+  // -------------------------------------------------------
+
+  /** Lancement d'une vague — deux coups graves qui montent */
+  playWaveStart() {
+    this._tone({ freq: 150, type: 'triangle', attack: 0.01, sustain: 0.08, release: 0.2, gain: 0.26, freqEnd: 190 });
+    this._tone({ freq: 190, type: 'triangle', attack: 0.01, sustain: 0.10, release: 0.3, gain: 0.26, freqEnd: 260, delay: 0.18 });
+  }
+
+  /** Vague terminée — petit accord qui se pose */
+  playWaveCleared() {
+    this._tone({ freq: 523, type: 'sine', attack: 0.01, sustain: 0.10, release: 0.30, gain: 0.14 });
+    this._tone({ freq: 659, type: 'sine', attack: 0.01, sustain: 0.10, release: 0.30, gain: 0.12, delay: 0.09 });
+    this._tone({ freq: 784, type: 'sine', attack: 0.01, sustain: 0.16, release: 0.45, gain: 0.12, delay: 0.18 });
+  }
+
+  /** Victoire — arpège lent et lumineux */
+  playVictory() {
+    [523, 659, 784, 1047].forEach((freq, i) => {
+      this._tone({ freq, type: 'sine', attack: 0.02, sustain: 0.25, release: 0.8, gain: 0.14, delay: i * 0.16 });
+    });
+    this._tone({ freq: 262, type: 'triangle', attack: 0.05, sustain: 0.6, release: 1.0, gain: 0.10, delay: 0.1 });
+  }
+
+  // -------------------------------------------------------
   // Primitives audio internes
   // -------------------------------------------------------
 

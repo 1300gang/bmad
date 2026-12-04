@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>BMAD — Face Tower Defense</title>
+  <title>Face Tower Defence</title>
   <link rel="stylesheet" href="./src/style.css" />
 
   <!-- Importmap : MindAR 1.2.5 est un ES module qui importe "three" et "three/addons/..."
@@ -20,14 +20,51 @@
   </script>
 </head>
 <body>
-  <!-- Overlay : permission caméra / loading -->
+  <!-- E.7 : menu (accueil → Jouer / Créer / Partager) — aucune caméra avant le lancement d'un niveau -->
   <div id="overlay" class="overlay">
     <div class="panel">
-      <h1>BMAD</h1>
-      <p class="subtitle">Tower Defense sur ton visage</p>
-      <p id="overlay-msg">Appuie sur <strong>Démarrer</strong> pour autoriser la caméra.</p>
-      <button id="start-btn" class="btn-primary">Démarrer</button>
+      <!-- Accueil -->
+      <section id="menu-home" class="menu-view">
+        <h1 class="menu-title">Face Tower Defence</h1>
+        <p class="subtitle">Un tower defence sur ton propre visage</p>
+        <div class="menu-entries">
+          <button id="menu-play" class="menu-entry">
+            <span class="menu-entry-icon">▶</span>
+            <span class="menu-entry-name">Jouer</span>
+            <span class="menu-entry-sub"></span>
+          </button>
+          <button id="menu-create" class="menu-entry">
+            <span class="menu-entry-icon">✏️</span>
+            <span class="menu-entry-name">Créer</span>
+            <span class="menu-entry-sub"></span>
+          </button>
+          <button id="menu-share" class="menu-entry">
+            <span class="menu-entry-icon">📤</span>
+            <span class="menu-entry-name">Partager</span>
+            <span class="menu-entry-sub"></span>
+          </button>
+        </div>
+        <p class="privacy-note">📷 La caméra reste sur ton appareil. Rien n'est filmé ni envoyé.</p>
+      </section>
+
+      <!-- Jouer : liste des niveaux (E.5), débloqués un par un (E.7) -->
+      <section id="menu-levels" class="menu-view hidden">
+        <button class="menu-back" data-view="home">← Menu</button>
+        <h2 class="menu-heading">Jouer</h2>
+        <p id="overlay-msg" class="menu-hint">Choisis un niveau. La caméra sera demandée au lancement.</p>
+        <div id="level-list" class="level-list"></div>
+      </section>
+
+      <!-- Créer / Partager : débloqués, mais pour plus tard (phases 2 et 3) -->
+      <section id="menu-soon" class="menu-view hidden">
+        <button class="menu-back" data-view="home">← Menu</button>
+        <h2 id="soon-title" class="menu-heading"></h2>
+        <p id="soon-text" class="menu-hint"></p>
+        <p class="menu-soon-badge">Bientôt</p>
+      </section>
+
       <p id="error-msg" class="error hidden"></p>
+      <p id="storage-msg" class="menu-storage hidden">Ce navigateur ne garde rien (navigation privée ?) : ta progression sera perdue en fermant la page.</p>
     </div>
   </div>
 
@@ -43,8 +80,34 @@
     <div class="game-over-panel">
       <div class="game-over-skull">💀</div>
       <h2>GAME OVER</h2>
+      <p id="game-over-level" class="end-level"></p>
       <p id="game-over-msg">Tous tes organes ont été détruits.</p>
       <button id="restart-btn" class="btn-primary">Rejouer</button>
+      <button id="gameover-menu" class="btn-secondary">Menu</button>
+    </div>
+  </div>
+
+  <!-- E.5 : récit (ouverture, chapitres entre les vagues, fin) -->
+  <div id="story-screen" class="story-screen hidden" role="dialog" aria-live="polite">
+    <div class="story-panel">
+      <p id="story-kicker" class="story-kicker"></p>
+      <div id="story-text" class="story-text"></div>
+      <button id="story-continue" class="story-continue">Continuer</button>
+    </div>
+  </div>
+
+  <!-- E.5 : victoire — organes sauvés -->
+  <div id="victory" class="victory hidden">
+    <div class="victory-panel">
+      <h2>Victoire</h2>
+      <p id="victory-level" class="end-level"></p>
+      <div id="victory-organs" class="victory-organs"></div>
+      <p id="victory-msg" class="victory-msg"></p>
+      <!-- E.7 : ce que la victoire vient de débloquer -->
+      <div id="victory-unlock" class="victory-unlock hidden"></div>
+      <button id="victory-next" class="btn-primary">Niveau suivant</button>
+      <button id="victory-replay" class="btn-secondary">Rejouer</button>
+      <button id="victory-menu" class="btn-secondary">Menu</button>
     </div>
   </div>
 
@@ -54,7 +117,7 @@
     <!-- Barre supérieure : or | vague | vitesse | pause | son | fps -->
     <div class="hud-top">
       <span id="hud-gold" class="hud-pill">💰 500g</span>
-      <span id="hud-wave" class="hud-pill">Vague 1</span>
+      <span id="hud-wave" class="hud-pill">Vague 1/1</span>
       <div class="hud-speed hud-pill" title="Vitesse des ennemis">
         <span>🐢</span>
         <input type="range" id="speed-slider" min="0.1" max="2.0" step="0.05" value="1.0" />
@@ -69,10 +132,36 @@
       </div>
     </div>
 
+    <!-- E.6 : viseur du Souffle (centre de l'écran) — visible quand la jauge est pleine, pendant une vague -->
+    <div id="breath-reticle" class="breath-reticle hidden" aria-hidden="true">
+      <div class="breath-zone"></div>
+      <div class="breath-open"></div>
+      <div class="breath-dot"></div>
+      <p class="breath-hint">Ouvre grand la bouche</p>
+    </div>
+
+    <!-- E.8 : bulle bonus — jauge pleine, pendant une vague ; à toucher avec un organe (position mise par main.js) -->
+    <div id="power-orb" class="power-orb hidden" aria-hidden="true">
+      <div class="power-orb-body"><span class="power-orb-icon">✨</span></div>
+    </div>
+
+    <!-- E.8 : consigne de la bulle bonus et du pouvoir attrapé (yeux, nez), au-dessus des talismans -->
+    <div id="power-hint" class="power-hint hidden" aria-hidden="true">
+      <span class="power-hint-side power-hint-left">◀ <b>0</b></span>
+      <span class="power-hint-text"></span>
+      <span class="power-hint-side power-hint-right"><b>0</b> ▶</span>
+      <div class="power-hint-progress"><div></div></div>
+    </div>
+
+    <!-- E.8 : Temps suspendu en cours — voile bleuté et compte à rebours -->
+    <div id="freeze-overlay" class="freeze-overlay hidden" aria-hidden="true">
+      <div class="freeze-timer">⏳ <span>5,0</span> s</div>
+    </div>
+
     <!-- Toasts — notifications de jeu centrées -->
     <div id="toast-container" class="toast-container"></div>
 
-    <!-- Barres de vie des organes — coin gauche -->
+    <!-- Barres de vie des organes — coin gauche. E.6 / E.8 : jauge des pouvoirs en dessous -->
     <div id="organ-hud" class="organ-hud">
       <div class="organ-hp">
         <span class="organ-icon" id="icon-LEFT_EYE">👁</span>
@@ -90,6 +179,16 @@
         <span class="organ-icon" id="icon-MOUTH">👄</span>
         <div class="hp-bar-wrap" id="bar-MOUTH"><div class="hp-bar-fill" id="hp-MOUTH"></div></div>
       </div>
+      <div class="organ-hp power-row" id="power-row" title="Bonus : jauge des pouvoirs">
+        <span class="organ-icon" id="power-icon">✨</span>
+        <div class="power-bar" id="power-bar"><div class="power-bar-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- E.5 : préparation — prochaine vague + bouton de lancement -->
+    <div id="wave-prep" class="wave-prep hidden">
+      <div id="wave-preview" class="wave-preview"></div>
+      <button id="wave-launch" class="wave-launch">▶ Lancer la vague</button>
     </div>
 
     <!-- Barre des talismans (E.3) — boutons générés par main.js depuis src/config/talismans.js -->

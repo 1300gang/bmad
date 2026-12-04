@@ -12,11 +12,12 @@
 2. [Lancer le jeu](#lancer-le-jeu)
 3. [Comment jouer](#comment-jouer)
 4. [Équilibrage — balance.js](#équilibrage--balancejs)
-5. [Architecture des fichiers](#architecture-des-fichiers)
-6. [Mode Debug](#mode-debug)
-7. [Stories implémentées](#stories-implémentées)
-8. [Stack technique](#stack-technique)
-9. [Limitations connues](#limitations-connues)
+5. [Niveaux](#niveaux)
+6. [Architecture des fichiers](#architecture-des-fichiers)
+7. [Mode Debug](#mode-debug)
+8. [Stories implémentées](#stories-implémentées)
+9. [Stack technique](#stack-technique)
+10. [Limitations connues](#limitations-connues)
 
 ---
 
@@ -74,11 +75,35 @@ Puis ouvre `http://localhost:8080` dans ton navigateur.
 
 ## Comment jouer
 
+### Menu (E.7)
+
+L'accueil propose trois entrées, qui s'ouvrent au fil du jeu :
+
+| Entrée | Quand | Ce qu'elle fait |
+|--------|-------|-----------------|
+| ▶ **Jouer** | Toujours | Liste des niveaux. Le premier est ouvert ; chacun se débloque en gagnant le précédent (✓ = gagné, 🔒 = verrouillé, avec la condition) |
+| ✏️ **Créer** | Après la première victoire | Écran « Bientôt » : l'éditeur de maux et de niveaux arrive en phase 2 |
+| 📤 **Partager** | Après avoir terminé un niveau que tu as créé | Écran « Bientôt » (phase 3) |
+
+- La caméra n'est demandée qu'au **lancement d'un niveau**, jamais dans le menu.
+  « La caméra reste sur ton appareil. Rien n'est filmé ni envoyé. »
+- La progression est **sauvegardée sur l'appareil** (`localStorage`, clé `ftd.progress.v1`) et survit à un
+  rechargement. En navigation privée, le jeu marche quand même, sans sauvegarde (une ligne le signale).
+- Pour tester : `index.html?unlock=all` déverrouille tout, sans rien écrire. Pour repartir de zéro :
+  `localStorage.removeItem('ftd.progress.v1')` dans la console.
+
 ### Démarrage
 
-1. Appuie sur **Démarrer** → autorise la caméra
+1. **Jouer** → choisis un **niveau** → autorise la caméra
 2. Pointe la caméra vers ton visage jusqu'à ce que MindAR détecte le maillage
-3. Les ennemis apparaissent automatiquement 3 secondes après le chargement
+3. Lis le texte d'ouverture, puis **Continuer**
+4. **Préparation** : pose tes talismans (la composition de la vague est affichée), puis **▶ Lancer la vague**.
+   Le bouton attend que ton visage soit détecté (« Montre ton visage… »)
+5. Vague terminée (tous ses maux apparus et éliminés) : bonus d'or, parfois un texte de chapitre, puis nouvelle préparation
+6. **Victoire** après la dernière vague s'il te reste au moins un organe : texte de fin, les organes sauvés,
+   et ce que la victoire débloque (niveau suivant, Créer).
+   **Niveau suivant** et **Rejouer** repartent tout de suite, sans recharger la page : la caméra reste allumée.
+   **Menu** revient à l'accueil et coupe la caméra. Mêmes boutons **Rejouer** / **Menu** après une défaite.
 
 ### Poser un talisman
 
@@ -99,12 +124,15 @@ Puis ouvre `http://localhost:8080` dans ton navigateur.
 | Élément | Description |
 |---------|-------------|
 | 💰 `Xg` | Or disponible |
-| Vague `N` | Numéro de vague |
+| Vague `N/T` | Vague courante sur le total du niveau (bordure rose pendant la préparation) |
+| ▶ Lancer la vague | Préparation seulement : lance la vague suivante |
 | 🐢 ────── 🐇 | Slider vitesse des ennemis (×0.1 → ×2.0) |
 | ⏸ | Pause / Reprise |
 | 🔊 / 🔇 | Son on/off |
 | `-- fps` | Compteur de performances |
-| Barres 👁👃👄 | HP des organes (vert → orange → rouge) |
+| Barres 👁👃👄 | HP des organes (vert → orange → rouge). En rose : l'organe dont le pouvoir est prêt (E.8) |
+| ✨ ───── | Jauge des pouvoirs (E.6, E.8) ; ✨ devient l'icône du pouvoir attrapé |
+| Bulle ✨ | Bonus à toucher avec un organe quand la jauge est pleine (E.8) |
 
 ### Ennemis
 
@@ -162,6 +190,55 @@ Le HUD reste au-dessus. Si le flou fait tomber les FPS sous 20, il est coupé
 et remplacé par un voile gris (toast). Réglages : `organFx` dans `balance.js`, code dans
 `src/systems/OrganFxSystem.js`.
 
+### Pouvoirs des organes (E.6, E.8)
+
+**Une seule jauge** pour trois pouvoirs : chaque mau éliminé par un talisman remplit la fine barre rose
+✨ sous les barres de vie (10 éliminations). Les victimes des pouvoirs ne comptent pas.
+
+**Jauge pleine → la bulle bonus** : pendant une vague, une bulle ✨ apparaît à l'écran et se balade
+doucement (son + toast « Bonus ! »). **Touche-la avec un organe** en bougeant la tête : l'organe qui
+entre dans la bulle donne son pouvoir. Bouche = Souffle, un œil = Temps suspendu, nez = Bourrasque.
+- Elle apparaît loin du visage et **s'écarte des organes** qui s'approchent lentement : sans bouger
+  vraiment la tête, impossible de l'attraper par hasard. Elle reste au milieu de l'écran, à l'écart
+  du HUD et des talismans.
+- Quand un organe s'en approche, elle montre l'icône de son pouvoir et s'agite : on sait ce qu'on va
+  attraper. Elle ne s'attrape pas pendant ses 0,6 premières secondes.
+- Attrapée : éclat, l'icône du pouvoir file vers la jauge, l'organe (les deux yeux pour le Temps
+  suspendu) passe en rose, un toast dit le geste à faire.
+- Hors vague (préparation, récit, pause), elle disparaît et revient ailleurs à la vague suivante,
+  la charge est gardée.
+
+**Pouvoir attrapé** : seul son geste est écouté, pendant une vague. Après le tir, la jauge repart
+de zéro et la prochaine bulle se rattrape avec l'organe de son choix :
+
+| Organe | Pouvoir | Geste | Effet |
+|--------|---------|-------|-------|
+| 👄 Bouche | 💨 **le Souffle** | Viser avec la tête (viseur fixe au centre), puis **ouvrir grand la bouche** ≈ 0,15 s | 25 dégâts et un recul pour tous les maux dans le cercle, mouches comprises (pas ceux derrière la tête) |
+| 👁 Yeux | ⏳ **le Temps suspendu** | **Fermer les deux yeux** ≈ 0,6 s (un clignement ne suffit pas) | Tous les maux **figés 5 s** : ils ne bougent plus, ne mordent plus, aucun nouveau n'apparaît. Les talismans continuent de tirer |
+| 👃 Nez | 🌬️ **la Bourrasque** | **Tourner la tête** franchement à gauche ou à droite (≈ 25°) | Les maux de la moitié du visage **du côté où tu regardes** glissent vers ce côté (vers l'oreille), les mouches sont soufflées ; 5 dégâts |
+
+Retours :
+- **Souffle** : le disque du viseur grandit avec l'ouverture de la bouche (plein = seuil atteint) ;
+  au tir, onde sur la peau et à l'écran, petite secousse, son.
+- **Temps suspendu** : un son cristallin au déclenchement (tu as les yeux fermés : rouvre-les en
+  l'entendant), maux bleu glacé, voile bleuté et compte à rebours en bas ; petit son quand le temps reprend.
+- **Bourrasque** : en bas, `◀ 2  Tourne la tête  5 ▶` donne le nombre de maux de chaque côté et la
+  flèche s'allume quand tu tournes ; au tir, traînées de vent vers ce côté, secousse, son.
+  Seule une moitié du visage est soufflée : pousser l'autre enverrait ses maux sur le nez et les yeux.
+
+Parler, cligner des yeux ou bouger un peu la tête ne déclenche rien : seuils avec hystérésis et temps
+de maintien. Après avoir attrapé la bulle, il faut d'abord revenir au repos (tête tournée pour
+l'attraper, bouche déjà ouverte…). Pas de pouvoir pendant la préparation ni en pause.
+
+**Organe détruit = son pouvoir est perdu** (les yeux : quand les deux sont détruits), il ne peut plus
+attraper la bulle. Si c'était le pouvoir attrapé, la bulle repart (« La bulle repart : attrape-la avec
+un autre organe »), la charge est gardée.
+
+Mesures (la console dit laquelle est utilisée) : blendshapes de MediaPipe fournis par MindAR
+(`jawOpen`, `eyeBlinkLeft` / `eyeBlinkRight`), ou à défaut les landmarks (écart des lèvres, ouverture
+des paupières). La rotation de la tête vient de la matrice du visage.
+Code : `src/systems/OrganPowerSystem.js`, réglages : `powers` dans `balance.js`.
+
 ---
 
 ## Équilibrage — balance.js
@@ -191,7 +268,7 @@ Copie `NORMAL`, renomme-la, ajuste les valeurs :
 
 ```js
 const MA_VERSION = {
-  startingGold: 650,
+  waveBonus: 50,
   enemyDamagePerSecond: 3,
 
   enemies: {
@@ -214,17 +291,6 @@ const MA_VERSION = {
     PUSH:    { cost: 130, range: 0.13, pushDistance: 0.07, pushInterval: 2.2, damage: 2 },
     PROTECT: { cost: 140, range: 0.25, shield: 18, shieldRegen: 1.2, regenDelay: 3 },
   },
-
-  waves: [
-    {
-      waveId: 1,
-      spawner: [
-        { type: 'ANT',    count: 6, delay: 0.5 },
-        { type: 'FLY',    count: 3, delay: 0.4 },
-        { type: 'BEETLE', count: 2, delay: 1.2 },
-      ],
-    },
-  ],
 };
 
 export const BALANCE = MA_VERSION;
@@ -236,7 +302,7 @@ export const BALANCE = MA_VERSION;
 
 | Paramètre | Type | Description |
 |-----------|------|-------------|
-| `startingGold` | number | Or de départ du joueur |
+| `waveBonus` | number | Or gagné à la fin de chaque vague, sauf la dernière |
 | `enemyDamagePerSecond` | number | DPS infligé à un organe par chaque ennemi au contact |
 
 #### Maux (ANT / BEETLE)
@@ -291,22 +357,77 @@ Unités : la largeur du visage vaut environ 1.
 | `nose.width` | Largeur max de la coulée (u) |
 | `nose.slide` | Toboggan : vitesse des rampants qui marchent dans la coulée (1.8 = 80 % plus vite, 1 = pas d'effet) |
 
-#### Vagues
+#### Pouvoirs des organes (`powers`, commun aux 3 presets)
+
+| Paramètre | Description |
+|-----------|-------------|
+| `kills` | Éliminations par un talisman pour remplir la jauge, commune aux 3 pouvoirs |
+| `BREATH.radius` | Rayon de la zone touchée autour du viseur (u). 0.14 ≈ un tiers de la largeur du visage en diamètre |
+| `BREATH.damage`, `BREATH.push` | Dégâts à chaque mau de la zone, recul des survivants (u) |
+| `BREATH.trigger`, `BREATH.rearm` | Ouverture de la bouche (0–1) qui déclenche, et sous laquelle il faut redescendre avant un nouveau tir |
+| `BREATH.hold` | Secondes bouche grande ouverte avant le tir |
+| `BREATH.lipRatioFull` | Sans blendshapes : écart des lèvres / largeur du visage qui vaut « grande ouverte » |
+| `FREEZE.duration` | Secondes pendant lesquelles les maux sont figés |
+| `FREEZE.trigger`, `FREEZE.rearm`, `FREEZE.hold` | Fermeture des yeux (0–1, l'œil le moins fermé des deux) qui déclenche, seuil de réarmement, secondes yeux fermés (plus long qu'un clignement) |
+| `FREEZE.earOpen`, `FREEZE.earClosed` | Sans blendshapes : hauteur / largeur de l'œil ouvert et fermé |
+| `GUST.push`, `GUST.damage` | Glissade vers le côté regardé (u ; visage ≈ 1, yeux à ±0,22), dégâts |
+| `GUST.margin` | Les maux jusqu'à cette distance au-delà du milieu du visage sont aussi chassés |
+| `GUST.trigger`, `GUST.rearm`, `GUST.hold` | Rotation de la tête (degrés) qui déclenche, sous laquelle il faut revenir, secondes tête tournée |
+| `BONUS.radius` | Rayon de la bulle bonus (px) |
+| `BONUS.reach` | Un organe l'attrape à moins de `radius + reach` px de son centre. Plus grand = plus facile, mais un organe voisin l'attrape en passant |
+| `BONUS.speed` | Vitesse de balade (px/s) |
+| `BONUS.avoid` | Distance (px) sous laquelle elle s'écarte des organes : pas d'attrape sans vraiment bouger la tête |
+| `BONUS.grace` | Secondes après son apparition pendant lesquelles elle ne s'attrape pas |
+
+L'or de départ et la composition des vagues ne sont plus dans les presets : ils sont portés par
+les **niveaux** (voir ci-dessous). Les presets gardent les statistiques des maux, des organes et des talismans.
+
+---
+
+## Niveaux
+
+> Un niveau = titre, or de départ, vagues et textes de récit. C'est un objet JSON : le futur
+> éditeur de niveau (phase 3) produira ce format, et le partage le transportera.
+
+Fichiers : `src/levels/level-01.js` à `level-03.js`, liste dans `src/levels/index.js`,
+format et validation dans `src/levels/levelFormat.js`.
+
+| Niveau | Vagues | Or | Contenu |
+|--------|--------|----|---------|
+| 1. Les premières fourmis | 3 | 350 | Fourmis, un scarabée à la fin |
+| 2. Ce qui bourdonne | 4 | 400 | Arrivée des mouches |
+| 3. La nuée | 5 | 400 | Tout à la fois, vagues longues et serrées |
 
 ```js
-waves: [
-  {
-    waveId: 1,           // numéro affiché dans le HUD
-    spawner: [
-      { type: 'ANT', count: 5, delay: 0.6 },
-      // type  : archétype 'ANT' | 'BEETLE' | 'FLY' (ou `maux:` un mau du bestiaire, phase 2)
-      // count : nombre d'ennemis dans ce groupe
-      // delay : secondes entre chaque spawn du groupe
-    ],
+export default {
+  version: 1,                          // version du format
+  id: 'level-01',
+  title: 'Les premières fourmis',
+  startingGold: 350,
+  story: {                             // tous les textes sont facultatifs
+    intro: 'Ça a commencé par un fourmillement.\n\nRien de grave…',   // avant la vague 1
+    chapters: { 2: 'Elles sont revenues…', 3: '…' },  // avant la vague 2, la vague 3
+    outro: 'Le fourmillement s’est tu.',              // à la victoire
   },
-  // Ajoute d'autres objets pour des vagues supplémentaires
-],
+  waves: [
+    { spawner: [
+      { maux: 'ANT',    count: 6, delay: 0.9 },
+      // maux  : archétype 'ANT' | 'BEETLE' | 'FLY' (phase 2 : un mau du bestiaire)
+      // count : nombre de maux du groupe
+      // delay : secondes entre deux apparitions
+      { maux: 'BEETLE', count: 1, delay: 0, wait: 2 },
+      // wait  : (facultatif) secondes d'attente avant ce groupe
+    ] },
+  ],
+};
 ```
+
+- Les groupes d'une vague passent **l'un après l'autre**.
+- Les textes sont du texte brut, jamais du HTML. Une ligne vide (`\n\n`) sépare deux paragraphes.
+- Pour ajouter un niveau : écrire `level-04.js` et l'ajouter à la liste de `src/levels/index.js`.
+  Un niveau invalide est écarté au chargement, avec la liste de ses erreurs dans la console.
+- Ouvrir directement la liste des niveaux, ce niveau mis en avant : `index.html?level=level-03`
+  (s'il est verrouillé, ajouter `&unlock=all`).
 
 ---
 
@@ -324,18 +445,24 @@ bmad/
 │   │   ├── enemyTypes.js       # Géométries + couleurs ennemis (lit balance.js)
 │   │   ├── talismans.js        # Talismans : noms, fonctions, apparence (lit balance.js)
 │   │   ├── organs.js           # Landmarks + labels organes (lit balance.js)
-│   │   ├── waves.js            # Alias pour BALANCE.waves
 │   │   └── towerSlots.js       # 13 emplacements de talisman, symétriques (landmarks MindAR)
 │   │
+│   ├── levels/                 # E.5 : niveaux (format JSON, validation, 3 niveaux)
+│   │   ├── levelFormat.js      # Format d'un niveau + validateLevel()
+│   │   ├── index.js            # Liste des niveaux livrés (LEVELS)
+│   │   └── level-01.js … level-03.js
+│   │
 │   ├── core/
-│   │   ├── GameManager.js      # Orchestrateur : init, update loop, callbacks UI
+│   │   ├── GameManager.js      # Orchestrateur : init, update loop, déroulé du niveau, changement de niveau, callbacks UI
+│   │   ├── Progress.js         # Progression sauvegardée : niveaux gagnés, Créer / Partager débloqués (E.7)
 │   │   └── AssetLoader.js      # Chargement du HeadOccluder GLB
 │   │
 │   ├── systems/
-│   │   ├── EnemySystem.js      # Spawn, update, détection dégâts organes
+│   │   ├── EnemySystem.js      # Vagues (waveCleared), spawn, update, dégâts organes
 │   │   ├── TalismanSystem.js   # Placement + règles des 4 talismans (tir, aura, onde, boucliers)
 │   │   ├── EconomySystem.js    # Or, HP + boucliers des organes, game over
 │   │   ├── OrganFxSystem.js    # Malus des organes : vision, nuage, écoulement
+│   │   ├── OrganPowerSystem.js # Pouvoirs des organes : jauge, bulle bonus, Souffle, Temps suspendu, Bourrasque
 │   │   └── AudioSystem.js      # Sons synthétiques Web Audio API (sans fichiers)
 │   │
 │   ├── entities/
@@ -431,6 +558,10 @@ Une flèche qui rentre dans la tête = orientation fausse.
 | E.2 | Maux dessinés : fourmi, scarabée, mouche, animés, dessin remplaçable | ✅ (à tester sur appareil) |
 | E.3 | Talismans : Épine, Ancre, Éventail, Égide (attaquer, ralentir, repousser, protéger) | ✅ (à tester sur appareil) |
 | E.4 | Malus des organes : côté de la vue flou puis noir par œil, nuage sous la bouche, cascade du nez + toboggan | ✅ (à tester sur appareil) |
+| E.5 | Niveaux, vagues, préparation, récit, victoire ; 3 niveaux | ✅ (à tester sur appareil) |
+| E.6 | Le Souffle : jauge, visée avec la tête, tir bouche grande ouverte | ✅ |
+| E.8 | Pouvoirs des yeux (Temps suspendu) et du nez (Bourrasque), bulle bonus à attraper avec l'organe du pouvoir | ✅ (à tester sur appareil) |
+| E.7 | Menu Jouer / Créer / Partager, niveaux débloqués un par un, progression sauvegardée, rejouer et retour au menu sans recharger | ✅ (à tester sur appareil) |
 
 ---
 
@@ -459,6 +590,6 @@ remplace le bundler.
 | iOS Safari : audio au premier geste | Web Audio API requiert un geste utilisateur. `AudioSystem.unlock()` est appelé sur le tap "Démarrer". |
 | `backdrop-filter` variable | Le flou des yeux utilise `backdrop-filter: blur()`. Peu supporté sur Firefox Android, coûteux sur les vieux téléphones : coupé automatiquement si les FPS chutent (voile gris à la place). |
 | Face tracking perdu | Si MindAR perd le visage, les anchors restent à leur dernière position. Les ennemis continuent de bouger. |
-| Un seul type de vague | `TEST_WAVE` est rejoué en boucle. Les vagues suivantes (progression de difficulté) ne sont pas encore implémentées. |
-| Pas de sauvegarde | Rechargement = nouvelle partie. |
-| Pas de multi-vagues | Le jeu ne relance pas automatiquement de vague quand la première est terminée. |
+| Pas de sauvegarde en cours de niveau | Seuls les niveaux gagnés sont gardés. Quitter ou recharger pendant un niveau le fait recommencer. |
+| Pas de « Menu » en pleine partie | Le retour au menu se fait depuis l'écran de victoire ou de défaite. |
+| Créer et Partager | Débloqués mais vides (« Bientôt ») jusqu'aux phases 2 et 3. |
