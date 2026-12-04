@@ -7,12 +7,17 @@
 //       recalculées une fois par frame et partagées par tous les ennemis
 // E.5 : vagues d'un niveau ; événement `waveCleared` quand tous les maux
 //       de la vague sont apparus ET morts
+// F.5 : les maux par défaut sont remplacés à l'apparition par les maux
+//       du bestiaire marqués « en jeu » (même archétype, mêmes règles)
+// F.4 : pattes procédurales de tous les maux dessinées ensemble
+//       (LegRenderer : 2 appels de dessin quel que soit le nombre de maux)
 // ============================================================
 
 import * as THREE from 'three';
 import { Enemy } from '../entities/Enemy.js';
+import { LegRenderer } from '../entities/LegRig.js';
 import { ARCHETYPES } from '../config/archetypes.js';
-import { resolveMau } from '../config/maux.js';
+import { resolveMau, pickPlayed } from '../config/maux.js';
 import { ORGAN_LIST } from '../config/organs.js';
 import { BALANCE } from '../config/balance.js';
 
@@ -113,7 +118,8 @@ export class EnemySystem extends EventTarget {
       if (!typeDef) { console.warn('[BMAD] Mau inconnu:', group.maux ?? group.type); continue; }
       for (let i = 0; i < group.count; i++) {
         if (this._disposed) return;
-        this.spawn(typeDef, mau);
+        // F.5 : un mau par défaut est remplacé par un mal « en jeu » du joueur (même archétype)
+        this.spawn(typeDef, pickPlayed(mau));
         // Pas d'attente après le tout dernier mau : la vague est alors entièrement apparue
         const last = g === groups.length - 1 && i === group.count - 1;
         // Délai inter-spawn pause-aware : on n'avance pas tant que le jeu est en pause
@@ -264,11 +270,23 @@ export class EnemySystem extends EventTarget {
       if (this.onOrganDamage) this._checkOrganDamage(e, dt);
     }
 
+    this._drawLegs();
+
     // E.5 : vague terminée = plus rien à faire apparaître et plus aucun mau en vie
     if (this._waveActive && !this._spawning && this.enemies.length === 0) {
       this._waveActive = false;
       this.dispatchEvent(new CustomEvent('waveCleared', { detail: { index: this._waveIndex } }));
     }
+  }
+
+  /** F.4 : tubes des pattes procédurales de tous les maux vivants. */
+  _drawLegs() {
+    const list = [];
+    for (const e of this.enemies) {
+      if (e.alive && e.legRig?.placed) list.push({ rig: e.legRig, color: e.legColor });
+    }
+    if (!list.length && !this._legs) return;
+    (this._legs ??= new LegRenderer(this.parentGroup)).draw(list);
   }
 
   /** Vérifie si l'ennemi est à portée de dommages d'un organe vital. */
@@ -362,6 +380,8 @@ export class EnemySystem extends EventTarget {
     this._disposed = true;   // arrête la boucle d'apparition en cours
     for (const e of this.enemies) e.dispose();
     this.enemies = [];
+    this._legs?.dispose();
+    this._legs = null;
     this._spawnCursor = 0;
     this._waveActive = false;
   }

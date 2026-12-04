@@ -82,7 +82,7 @@ L'accueil propose trois entrées, qui s'ouvrent au fil du jeu :
 | Entrée | Quand | Ce qu'elle fait |
 |--------|-------|-----------------|
 | ▶ **Jouer** | Toujours | Liste des niveaux. Le premier est ouvert ; chacun se débloque en gagnant le précédent (✓ = gagné, 🔒 = verrouillé, avec la condition) |
-| ✏️ **Créer** | Après la première victoire | Écran « Bientôt » : l'éditeur de maux et de niveaux arrive en phase 2 |
+| ✏️ **Créer** | Après la première victoire | **Bestiaire** : imprime la feuille, dessine tes maux, scanne-la, règle chaque mal et essaie-le sur ton visage (phase 2, voir [Créer ses maux](#créer-ses-maux-phase-2)) |
 | 📤 **Partager** | Après avoir terminé un niveau que tu as créé | Écran « Bientôt » (phase 3) |
 
 - La caméra n'est demandée qu'au **lancement d'un niveau**, jamais dans le menu.
@@ -141,6 +141,7 @@ L'accueil propose trois entrées, qui s'ouvrent au fil du jeu :
 | **ANT** — Fourmi 🔴 | Glisse sur la peau vers un organe, trottine | Rapide, en nombre |
 | **BEETLE** — Scarabée 🟣 | Glisse lentement, très résistant, se balance | Prend du DPS soutenu |
 | **FLY** — Mouche 🔵 | Spirale autour de la tête, accélère en approchant | Priorité : la descendre avant qu'elle touche |
+| **HORNET** — Frelon 🟠 | Comme la mouche, plus lent et plus résistant | N'existe que par les maux du joueur (en l'air + lourd) |
 
 Chaque mau est un **dessin** (image transparente) posé sur un archétype : l'archétype donne
 le comportement et l'animation, le dessin est purement cosmétique. Dessins par défaut dans
@@ -154,6 +155,41 @@ le comportement et l'animation, le dessin est purement cosmétique. Dessins par 
 | **À plat** | Le dessin est posé sur la peau comme un autocollant. Plus « collé », mais vu par la tranche sur les bords du visage |
 
 Les mouches sont toujours face caméra. Réglages dans `DRAWING_STYLE` (`src/config/archetypes.js`).
+
+### Créer ses maux (phase 2)
+
+Tout se passe sur l'appareil : la photo est traitée dans le navigateur et n'est pas gardée,
+les maux sont rangés dans le **bestiaire** (IndexedDB, base `ftd`).
+
+1. **🖨 Imprimer la feuille** (`feuille.html`) : une page A4 en **cartes** rangées par groupes
+   (3 fourmis, 2 scarabées, 3 mouches), **4 QR codes aux coins**. Imprimable en noir et blanc.
+2. **Dessine le corps** de chaque mal dans une carte, **la tête en haut**, sans toucher le cadre.
+   Colorie bien : un contour fermé garde son intérieur blanc, un gribouillis ouvert est détouré au trait.
+   Le jeu ajoute les pattes, les roues ou les ailes.
+3. **📷 Scanner une feuille** : une photo de la feuille entière (au moins 3 QR codes visibles, n'importe
+   quel sens). Le jeu la redresse, découpe les cartes, détoure les dessins et ignore les cartes vides.
+4. **Revue** : garde ou écarte chaque dessin ; toucher un dessin l'agrandit, toucher un **blanc fermé**
+   (entre deux traits) l'enlève, avec Annuler. **Ajouter au bestiaire** : « Fourmi 1 », « Scarabée 1 »…
+5. **Fiche du mal** (toucher un mal du bestiaire) : aperçu animé, nom, « ce que ce mal représente », et :
+
+| Menu | Choix | Effet |
+|------|-------|-------|
+| Déplacement | *Au sol* : Pattes, Roues, Chenilles, Rien d'ajouté · *En l'air* : Ailes de mouche, Hélice, Rien d'ajouté | Au sol / en l'air ; l'appendice est cosmétique |
+| Corps | Léger et rapide · Lourd et résistant | Avec le déplacement, donne l'archétype : fourmi, scarabée, mouche, frelon |
+| Taille | Petit · Moyen · Grand | × 0,8 / × 1 / × 1,25 sur la taille de l'archétype (apparence) |
+| Pattes | Courtes · Moyennes · Longues | Longueur des 4 pattes (si Déplacement = Pattes) |
+
+6. **▶ Essayer sur mon visage** : un niveau d'essai de 2 vagues avec ce mal seul (hors progression),
+   puis retour à sa fiche. **En jeu** (coché par défaut) : dans les niveaux, le mal remplace le dessin de
+   son archétype (tiré au hasard parmi tes maux en jeu, à chaque apparition) ; les règles ne changent pas.
+
+**Pattes procédurales** : 4 tubes épais avec un coude (`src/entities/LegRig.js`). Les pieds restent
+posés sur la peau ; quand le corps s'en éloigne, une paire diagonale fait un pas en arc pendant que
+l'autre reste posée (trot). Genoux vers l'extérieur et vers le haut (IK à 2 os), patte étirée comme
+un tuyau si le pied est trop loin, corps qui se soulève à chaque pas, piétinement sur l'organe attaqué.
+Couleur des pattes = encre du dessin. Toutes les pattes de tous les maux sont dessinées en 2 appels
+(instances). Roues, chenilles, ailes et hélice sont des images animées composées autour du dessin
+(`src/core/MauLook.js`).
 
 ### Talismans (E.3)
 
@@ -436,6 +472,7 @@ export default {
 ```
 bmad/
 ├── index.html                  # Page unique : DOM, importmap CDN, canvas AR
+├── feuille.html                # F.1 : feuille de maux à imprimer (A4)
 ├── src/
 │   ├── main.js                 # Point d'entrée : init, start, setup UI
 │   ├── style.css               # Styles globaux + animations juice
@@ -450,11 +487,14 @@ bmad/
 │   ├── levels/                 # E.5 : niveaux (format JSON, validation, 3 niveaux)
 │   │   ├── levelFormat.js      # Format d'un niveau + validateLevel()
 │   │   ├── index.js            # Liste des niveaux livrés (LEVELS)
-│   │   └── level-01.js … level-03.js
+│   │   ├── level-01.js … level-03.js
+│   │   └── trialLevel.js       # F.5 : niveau d'essai d'un mal du bestiaire
 │   │
 │   ├── core/
 │   │   ├── GameManager.js      # Orchestrateur : init, update loop, déroulé du niveau, changement de niveau, callbacks UI
 │   │   ├── Progress.js         # Progression sauvegardée : niveaux gagnés, Créer / Partager débloqués (E.7)
+│   │   ├── Bestiary.js         # F.0 : bestiaire du joueur (IndexedDB + copie en mémoire)
+│   │   ├── MauLook.js          # F.4 : dessin + appendice animé (images composées, accroches des pattes)
 │   │   └── AssetLoader.js      # Chargement du HeadOccluder GLB
 │   │
 │   ├── systems/
@@ -467,11 +507,22 @@ bmad/
 │   │
 │   ├── entities/
 │   │   ├── Enemy.js            # Dessin animé + mouvement (rampants glissent, mouches en spirale)
+│   │   ├── LegRig.js           # F.4 : 4 pattes procédurales (pieds posés, IK) + rendu instancié
 │   │   ├── TalismanLook.js     # Bijoux, rubans posés sur la peau, couronnes de bouclier
 │   │   └── Projectile.js       # Projectile homing auto-guidé
 │   │
+│   ├── sheet/                  # F.1, F.2 : la feuille de cartes
+│   │   ├── layout.js           # Mise en page A (mm) : QR codes, groupes, cartes
+│   │   ├── sheetSvg.js         # Feuille en SVG à l'échelle (impression)
+│   │   ├── scan.js             # Photo → QR codes → homographie → cartes redressées
+│   │   └── cutout.js           # Détourage d'une carte + retouche (blancs fermés)
+│   │
+│   ├── ui/
+│   │   └── CreateUI.js         # Écrans de Créer : bestiaire, scan et revue, fiche du mal, aperçu
+│   │
 │   └── utils/
-│       └── HeadSurface.js      # Surface de la tête en espace local : projections + normales lissées
+│       ├── HeadSurface.js      # Surface de la tête en espace local : projections + normales lissées
+│       └── loadScript.js       # Bibliothèques chargées à la demande (QR codes)
 │
 └── public/
     └── headOccluder.glb        # Masque 3D invisible qui représente la tête
@@ -562,6 +613,12 @@ Une flèche qui rentre dans la tête = orientation fausse.
 | E.6 | Le Souffle : jauge, visée avec la tête, tir bouche grande ouverte | ✅ |
 | E.8 | Pouvoirs des yeux (Temps suspendu) et du nez (Bourrasque), bulle bonus à attraper avec l'organe du pouvoir | ✅ (à tester sur appareil) |
 | E.7 | Menu Jouer / Créer / Partager, niveaux débloqués un par un, progression sauvegardée, rejouer et retour au menu sans recharger | ✅ (à tester sur appareil) |
+| F.0 | Bestiaire : maux du joueur gardés sur l'appareil, écran Créer, archétype Frelon | ✅ (à tester sur appareil) |
+| F.1 | Feuille de cartes à imprimer, 4 QR codes aux coins | ✅ (à imprimer) |
+| F.2 | Scanner la feuille : QR codes, redressement, détourage, revue, retouche | ✅ (à tester avec une photo de téléphone) |
+| F.3 | Fiche du mal : Déplacement, Corps, Taille, Pattes, nom et récit, aperçu animé | ✅ (à tester sur appareil) |
+| F.4 | Appendices : 4 pattes procédurales (tubes coudés, pieds posés), roues, chenilles, ailes, hélice | ✅ (à tester sur appareil) |
+| F.5 | Essai sur le visage, maux « en jeu » dans les niveaux | ✅ (à tester sur appareil) |
 
 ---
 
@@ -592,4 +649,6 @@ remplace le bundler.
 | Face tracking perdu | Si MindAR perd le visage, les anchors restent à leur dernière position. Les ennemis continuent de bouger. |
 | Pas de sauvegarde en cours de niveau | Seuls les niveaux gagnés sont gardés. Quitter ou recharger pendant un niveau le fait recommencer. |
 | Pas de « Menu » en pleine partie | Le retour au menu se fait depuis l'écran de victoire ou de défaite. |
-| Créer et Partager | Débloqués mais vides (« Bientôt ») jusqu'aux phases 2 et 3. |
+| Partager | Débloqué mais vide (« Bientôt ») jusqu'à la phase 3. Créer ne fait pour l'instant que les maux (pas encore les niveaux). |
+| Bestiaire sur l'appareil | Les maux restent dans le navigateur qui les a scannés (IndexedDB, par adresse du site) : pas encore d'export ni de partage. Vider les données du site les efface. |
+| Scan | Il faut une photo de la feuille entière, avec au moins 3 des 4 QR codes lisibles. Les traits fins et clairs (crayon à peine appuyé) peuvent être perdus. |

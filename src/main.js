@@ -10,16 +10,23 @@
 //   - Récit, préparation (« Lancer la vague »), victoire
 // Story E.6 :
 //   - Jauge du Souffle sous la bouche, viseur au centre, retour au tir
+// Phase 2 (F.0 – F.5) :
+//   - Créer ouvre le bestiaire (src/ui/CreateUI.js : bestiaire, scan, fiche)
+//   - dessins des maux du joueur préparés avant chaque niveau (MauLook)
+//   - niveau d'essai d'un mal : hors progression, retour à sa fiche
 // ============================================================
 
 import { GameManager } from './core/GameManager.js';
 import { TALISMAN_LIST, METALS } from './config/talismans.js';
 import { LEVELS, findLevel, nextLevel } from './levels/index.js';
 import { waveComposition } from './levels/levelFormat.js';
-import { resolveMau, mauDrawing } from './config/maux.js';
-import { ARCHETYPES } from './config/archetypes.js';
+import { resolveMau, mauDrawing, mauLabel, isDefaultMau } from './config/maux.js';
 import { POWER_DEFS, ORGAN_POWER } from './systems/OrganPowerSystem.js';
 import { Progress } from './core/Progress.js';
+import { Bestiary } from './core/Bestiary.js';
+import { prepareMauLooks } from './core/MauLook.js';
+import { makeTrialLevel, isTrialLevel } from './levels/trialLevel.js';
+import { setupCreateUI } from './ui/CreateUI.js';
 
 // --- Récupère les éléments du DOM (déclarés dans index.html) ---
 const overlay     = document.getElementById('overlay');
@@ -41,6 +48,9 @@ const game = new GameManager({
 const params   = new URLSearchParams(location.search);
 const progress = new Progress({ unlockAll: params.get('unlock') === 'all' });
 
+// --- F.0 : bestiaire (maux du joueur), chargé avant le premier affichage du menu ---
+await Bestiary.load();
+
 /** Organes, dans l'ordre du HUD (icônes de la barre de vie). */
 const ORGAN_ICONS = { LEFT_EYE: '👁', RIGHT_EYE: '👁', NOSE: '👃', MOUTH: '👄' };
 
@@ -49,6 +59,9 @@ const views = {
   home:   document.getElementById('menu-home'),
   levels: document.getElementById('menu-levels'),
   soon:   document.getElementById('menu-soon'),
+  create: document.getElementById('menu-bestiary'), // F.0 : bestiaire
+  scan:   document.getElementById('menu-scan'),   // F.2
+  mau:    document.getElementById('menu-mau'),    // F.3 : fiche du mal
 };
 const playBtn    = document.getElementById('menu-play');
 const createBtn  = document.getElementById('menu-create');
@@ -56,13 +69,8 @@ const shareBtn   = document.getElementById('menu-share');
 const storageMsg = document.getElementById('storage-msg');
 const OVERLAY_HINT = 'Choisis un niveau. La caméra sera demandée au lancement.';
 
-/** Créer et Partager, une fois débloqués : les éditeurs arrivent en phases 2 et 3. */
+/** Partager, une fois débloqué : arrive en phase 3. (Créer : bestiaire, phase 2.) */
 const SOON = {
-  create: {
-    title: 'Créer',
-    text: "Ici, tu dessineras tes propres maux (photo d'un dessin sur papier, ou au doigt) " +
-          'et tu inventeras tes niveaux, avec leur histoire.',
-  },
   share: {
     title: 'Partager',
     text: 'Ici, tu enverras tes niveaux à tes proches. Seul le niveau part : dessins, règles et textes. ' +
@@ -70,9 +78,16 @@ const SOON = {
   },
 };
 
+/** F.0 : écrans de Créer (bestiaire, scan, fiche), branchés plus bas. */
+let createUI = null;
+
 function showView(name) {
   for (const [key, el] of Object.entries(views)) el.classList.toggle('hidden', key !== name);
   errorMsg.classList.add('hidden');
+  // F.0 : les écrans de Créer sont plus longs (grille, fiche) : panneau plus large et défilant
+  overlay.classList.toggle('overlay-wide', name === 'create' || name === 'scan' || name === 'mau');
+  if (name !== 'mau') createUI?.stopPreview();
+  overlay.scrollTop = 0;
 }
 
 /** Accueil : état de chaque entrée (verrouillée avec sa condition, ou ouverte). */
@@ -82,7 +97,7 @@ function renderHome() {
     ? `${LEVELS.length} niveau${LEVELS.length > 1 ? 'x' : ''}`
     : `${won} / ${LEVELS.length} niveau${won > 1 ? 'x' : ''} gagné${won > 1 ? 's' : ''}`);
   setEntry(createBtn, !progress.createUnlocked, progress.createUnlocked
-    ? 'Dessine tes maux, invente tes niveaux'
+    ? (Bestiary.size ? `${Bestiary.size} ${Bestiary.size > 1 ? 'maux' : 'mal'} dans ton bestiaire` : 'Dessine tes maux sur papier')
     : '🔒 Gagne un niveau pour débloquer');
   setEntry(shareBtn, !progress.shareUnlocked, progress.shareUnlocked
     ? 'Envoie tes niveaux'
@@ -111,9 +126,12 @@ function openSoon(kind, btn, unlocked) {
 }
 
 playBtn.addEventListener('click', () => { renderLevelList(); showView('levels'); });
-createBtn.addEventListener('click', () => openSoon('create', createBtn, progress.createUnlocked));
+createBtn.addEventListener('click', () => {
+  if (!progress.createUnlocked) { nudge(createBtn); return; }
+  createUI.open();
+});
 shareBtn.addEventListener('click', () => openSoon('share', shareBtn, progress.shareUnlocked));
-document.querySelectorAll('.menu-back').forEach(btn => btn.addEventListener('click', () => {
+document.querySelectorAll('.menu-back[data-view="home"]').forEach(btn => btn.addEventListener('click', () => {
   renderHome();
   showView('home');
 }));
@@ -152,6 +170,14 @@ function renderLevelList() {
   });
 }
 
+// --- F.0 – F.5 : Créer (bestiaire, scan, fiche, essai) ---
+/** Mal en cours d'essai : on revient sur sa fiche après la partie. */
+let trialMauId = null;
+createUI = setupCreateUI({
+  showView,
+  onTry: (mau) => { trialMauId = mau.id; return startLevel(makeTrialLevel(mau)); },
+});
+
 renderHome();
 renderLevelList();
 showView(highlightId ? 'levels' : 'home'); // ?level=… : directement la liste des niveaux
@@ -177,10 +203,39 @@ function setupUIOnce() {
   setupPowerUI();
 }
 
-/** Lance un niveau depuis le menu : init (une fois), caméra, HUD, puis récit d'ouverture. */
+/**
+ * F.4 / F.5 : dessins des maux du joueur (corps + appendice) prêts AVANT la
+ * première vague : ceux que le niveau cite, et ceux « en jeu » qui
+ * remplacent les maux par défaut.
+ */
+async function prepareLevelLooks(level) {
+  const list = [];
+  for (const wave of level.waves) {
+    for (const g of wave.spawner) {
+      const mau = resolveMau(g.maux);
+      if (!mau) continue;
+      if (isDefaultMau(mau)) list.push(...Bestiary.inGame(mau.archetype));
+      else list.push(mau);
+    }
+  }
+  await prepareMauLooks(list);
+}
+
+/** E.7 / F.5 : boutons de fin de partie selon le niveau (essai → retour au bestiaire). */
+function syncEndButtons(level) {
+  const trial = isTrialLevel(level);
+  document.getElementById('gameover-menu').textContent = trial ? 'Retour au bestiaire' : 'Menu';
+  document.getElementById('victory-menu').textContent  = trial ? 'Retour au bestiaire' : 'Menu';
+}
+
+/**
+ * Lance un niveau depuis le menu : init (une fois), caméra, HUD, puis récit d'ouverture.
+ * @returns {Promise<boolean>} true si le niveau a démarré
+ */
 async function startLevel(level) {
-  if (starting) return;
+  if (starting) return false;
   starting = true;
+  let ok = false;
   // Déverrouillage audio iOS au premier geste utilisateur
   game.audio.unlock();
   levelList.querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -188,6 +243,8 @@ async function startLevel(level) {
   overlayMsg.textContent = 'Initialisation…';
 
   try {
+    if (!isTrialLevel(level)) trialMauId = null;
+    await prepareLevelLooks(level);
     game.setLevel(level);
     if (!initDone) { await game.init(); initDone = true; }
     await game.start();
@@ -197,7 +254,9 @@ async function startLevel(level) {
     hud.classList.remove('hidden');
     if (!uiReady) { setupUIOnce(); uiReady = true; }
     resetLevelUI();
+    syncEndButtons(level);
     game.beginLevel();
+    ok = true;
   } catch (err) {
     console.error('[BMAD] Erreur au démarrage :', err);
     renderLevelList();
@@ -223,24 +282,29 @@ async function startLevel(level) {
     starting = false;
     overlayMsg.textContent = OVERLAY_HINT;
   }
+  return ok;
 }
 
 /** E.7 : rejouer ou niveau suivant, sans recharger la page ni redemander la caméra. */
-function playLevel(level) {
+async function playLevel(level) {
+  await prepareLevelLooks(level); // déjà prêts en général : immédiat
   game.switchLevel(level);
   resetLevelUI();
+  syncEndButtons(level);
   game.beginLevel();
 }
 
-/** E.7 : retour au menu. La caméra est coupée jusqu'au prochain niveau. */
+/** E.7 : retour au menu. La caméra est coupée jusqu'au prochain niveau. F.5 : après un essai, retour à la fiche. */
 async function backToMenu() {
   game.audio.playUIClick();
+  const trial = isTrialLevel(game.level);
   hud.classList.add('hidden');
   await game.leaveLevel();
   resetLevelUI();
   renderHome();
   renderLevelList();
-  showView('home');
+  if (trial) createUI.reopen(trialMauId);
+  else showView('home');
   overlay.classList.remove('hidden');
 }
 
@@ -771,11 +835,18 @@ function setupLevelFlow() {
       if (!mau) continue;
       const item = document.createElement('span');
       item.className = 'wave-mau';
-      const img = document.createElement('img');
-      img.src = mauDrawing(mau);
-      img.alt = mau.name ?? ARCHETYPES[mau.archetype]?.label ?? '';
-      img.title = img.alt;
-      item.append(img, `×${count}`);
+      // F.5 : les maux du joueur « en jeu » remplacent le dessin par défaut (jusqu'à 3 montrés)
+      const shown = isDefaultMau(mau) && Bestiary.inGame(mau.archetype).length
+        ? Bestiary.inGame(mau.archetype).slice(0, 3)
+        : [mau];
+      for (const m of shown) {
+        const img = document.createElement('img');
+        img.src = mauDrawing(m);
+        img.alt = mauLabel(m);
+        img.title = img.alt;
+        item.append(img);
+      }
+      item.append(`×${count}`);
       preview.appendChild(item);
     }
   }
@@ -856,13 +927,15 @@ function setupLevelFlow() {
       ? 'Tous tes organes sont saufs.'
       : `${saved} organe${saved > 1 ? 's' : ''} sur ${organs.length} sauvé${saved > 1 ? 's' : ''}.`;
 
-    const next = nextLevel(level.id);
+    // F.5 : un essai n'entre pas dans la progression et n'a pas de suite
+    const trial = isTrialLevel(level);
+    const next = trial ? null : nextLevel(level.id);
     nextBtn.classList.toggle('hidden', !next);
     if (next) nextBtn.textContent = `Niveau suivant : ${next.title}`;
-    else victoryMsg.textContent += ' Tu as traversé tous les niveaux.';
+    else if (!trial) victoryMsg.textContent += ' Tu as traversé tous les niveaux.';
 
     // E.7 : progression sauvegardée, et ce que cette victoire débloque
-    const { firstWin, create } = progress.recordWin(level.id);
+    const { firstWin, create } = trial ? { firstWin: false, create: false } : progress.recordWin(level.id);
     const unlocks = [];
     if (firstWin && next) unlocks.push(`🔓 Niveau débloqué : ${next.title}`);
     if (create) unlocks.push('🔓 Créer est débloqué dans le menu');
@@ -872,7 +945,7 @@ function setupLevelFlow() {
       return p;
     }));
     unlockEl.classList.toggle('hidden', unlocks.length === 0);
-    highlightId = (next ?? level).id;
+    if (!trial) highlightId = (next ?? level).id;
 
     // E.7 : sans recharger la page (la caméra reste allumée), ou retour au menu
     nextBtn.onclick   = () => { game.audio.playUIClick(); if (next) playLevel(next); };

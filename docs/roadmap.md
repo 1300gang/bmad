@@ -23,11 +23,21 @@ Les stories de chaque phase sont dans [`stories/`](../stories/).
 | 6 | Partage et vie privée | La vidéo du visage ne quitte jamais l'appareil. Seul le niveau (règles, dessins, textes) est partagé. |
 | — | Règle fondatrice | Un niveau ne peut être partagé que si son créateur l'a **terminé lui-même**. |
 
+### Décisions du 04/12/2026 (lancement de la phase 2)
+
+| # | Sujet | Décision |
+|---|-------|----------|
+| 7 | Numérisation (révise la 3) | **Une seule voie : la feuille à imprimer.** Une page découpée en **cartes** rangées par groupes (fourmis, scarabées, mouches), l'intérieur des cartes est blanc, **4 QR codes aux 4 coins** pour retrouver la feuille et la redresser. La photo libre et l'éditeur au doigt sont abandonnés pour l'instant. |
+| 8 | Appendices | Le joueur dessine le **corps**. Le jeu ajoute et anime autour : **pattes**, **roues**, **chenilles**, **ailes de mouche** stylisées, **pales d'hélicoptère**. **Purement cosmétique.** *Pattes révisées après le premier essai : **4 tubes grossiers avec un coude**, en animation procédurale (pieds posés sur la peau, pas par paires diagonales) ; seule la longueur se règle.* |
+| 9 | Fiche du mal | Menus **Déplacement** (au sol / en l'air, via l'appendice) + **Corps** (léger et rapide / lourd et résistant) + **Taille** (petit / moyen / grand). En l'air et lourd = un nouvel archétype, le **frelon**. |
+| 10 | Jouer ses maux | **Les deux** : un bouton « Essayer sur mon visage » sur la fiche (niveau d'essai), et les maux marqués « en jeu » remplacent le dessin de leur archétype dans les niveaux. |
+| — | Notes pour plus tard | La **taille** viendra de la taille du dessin sur la feuille (comme un dessin d'enfant scanné tel quel). Les **mille-pattes** (plein de pattes ou plein de roues, pratiques pour écrire des mots) arriveront plus tard, avec une nouvelle feuille. |
+
 ---
 
 ## 2. Les phases
 
-### Phase 1 — JOUER *(en cours)*
+### Phase 1 — JOUER *(terminée)*
 
 Objectif : une tranche jouable qui prouve que c'est amusant, avec l'architecture prête pour la création.
 
@@ -46,15 +56,18 @@ Objectif : une tranche jouable qui prouve que c'est amusant, avec l'architecture
 L'ordre des numéros est l'ordre d'implémentation conseillé.
 La story **B.3** (modèles GLB) est **abandonnée** : les maux seront des dessins 2D, pas des modèles 3D.
 
-### Phase 2 — CRÉER ses maux
+### Phase 2 — CRÉER ses maux *(terminée sur le banc d'essai, à tester sur téléphone avec une vraie feuille imprimée)*
 
-Débloqué après la victoire sur un premier niveau.
+Débloqué après la victoire sur un premier niveau. Décisions 7 à 10 ci-dessus.
 
-- **Numérisation libre** : photo d'une feuille → détourage du blanc depuis les bords → retrait des blancs intérieurs au toucher → image transparente.
-- **Feuille modèle** (optionnelle) : normalisation de l'échelle, plusieurs maux par photo (voir § 3).
-- **Éditeur de dessin numérique** : pinceau, gomme, couleurs, sur téléphone et tablette. Même sortie que la numérisation, donc même chaîne derrière.
-- **Fiche du mal** : dessin + archétype + menus déroulants (locomotion, taille…) + **nom et phrase de récit** (« ce que ce mal représente »).
-- **Bestiaire** : collection locale des maux créés, stockée sur l'appareil.
+| Story | Contenu |
+|-------|---------|
+| [F.0](../stories/F.0.story.md) | Bestiaire : modèle d'un mal, stockage sur l'appareil, écran **Créer** |
+| [F.1](../stories/F.1.story.md) | Feuille de cartes à imprimer, 4 QR codes aux coins |
+| [F.2](../stories/F.2.story.md) | Scanner la feuille : QR codes → redressement → détourage → revue → bestiaire |
+| [F.3](../stories/F.3.story.md) | Fiche du mal : Déplacement, Corps, Taille, nom et récit, aperçu animé |
+| [F.4](../stories/F.4.story.md) | Appendices animés : 4 pattes procédurales (tubes coudés, pieds posés), roues, chenilles, ailes, hélice |
+| [F.5](../stories/F.5.story.md) | Jouer ses maux : essai sur le visage, maux « en jeu » dans les niveaux |
 
 ### Phase 3 — CRÉER ses niveaux, puis PARTAGER
 
@@ -71,52 +84,38 @@ Débloqué après la victoire sur un premier niveau.
 - ~~**Pouvoirs des yeux et du nez.**~~ Avancés en phase 1 (E.8).
 - **Soins** : régénération lente ou soins pour effacer les malus.
 - **Passerelle avec Portrait Augmenté** : réutiliser ses dessins, ou relier un récit à un niveau.
+- **Taille venue du papier** : la taille du dessin sur la carte donne sa taille sur le visage (la feuille est déjà à l'échelle, voir § 3).
+- **Mille-pattes** : plein de pattes ou plein de roues, un corps long sur lequel on peut écrire des mots ; nouvelle feuille (nouvelle mise en page, mêmes QR codes).
 
 ---
 
-## 3. Numérisation papier — pistes pour la phase 2
+## 3. Numérisation papier — la feuille de cartes (phase 2)
 
-### Photo libre (sans feuille modèle)
-
-1. **Normaliser l'éclairage** : estimer la couleur du papier par un flou très large, puis diviser l'image par ce fond. Une feuille éclairée de travers redevient uniformément blanche.
-2. **Détourer depuis l'extérieur** : remplissage par diffusion (« flood fill ») du blanc à partir des quatre bords, avec une tolérance réglable. Tout ce qui est relié au bord par du blanc disparaît.
-3. **Retirer les blancs intérieurs** : le joueur touche une zone blanche fermée (entre deux pattes, dans une boucle) pour l'effacer. Une gomme et un pinceau de restauration servent pour les retouches.
-4. **Recadrer** sur le dessin et garder les plus gros morceaux pour éliminer les poussières.
-5. **Échelle** : sans repère physique, on ajuste le dessin à la taille de son archétype (une fourmi reste petite, un scarabée plus gros).
-
-### Feuille modèle (normalisation de l'échelle)
-
-Principe : des **repères noirs dans les quatre coins** donnent la taille réelle de la feuille, quelle que soit la distance de la photo. L'application redresse la perspective et sait combien de centimètres mesure le dessin.
-**Ce qui est petit sur le papier est petit sur le visage.**
-
-Proposition de mise en page (A4, à tester en atelier) :
+> Décision 7 (04/12/2026). La photo libre et la feuille à silhouette de visage
+> envisagées le 27/11 sont abandonnées pour l'instant.
 
 ```
-┌■──────────────────────────────■┐
-│  FACE TOWER DEFENCE            │
-│  ┌──────┐  « Dessine ton mal   │
-│  │visage│    à la taille où tu │
-│  │ 1:1  │    le veux sur ton   │
-│  │(trait│    visage. »         │
-│  │léger)│                      │
-│  └──────┘                      │
-│  ┌────────┐┌────────┐┌────────┐│
-│  │   1    ││   2    ││   3    ││
-│  └────────┘└────────┘└────────┘│
-│  ┌────────┐┌────────┐┌────────┐│
-│  │   4    ││   5    ││   6    ││
-│  └────────┘└────────┘└────────┘│
-└■──────────────────────────────■┘
+┌▣──────────────────────────────▣┐   ▣ = QR code « FTD1:A:TL », « …:TR », « …:BL », « …:BR »
+│  FACE TOWER DEFENCE            │       (version de la feuille + coin)
+│  Dessine le corps, tête en haut│
+│  ↑. Le jeu ajoute les pattes…  │
+│ FOURMIS                        │
+│ ┌──────┐ ┌──────┐ ┌──────┐     │   cartes à l'intérieur blanc, cadre fin :
+│ └──────┘ └──────┘ └──────┘     │   un mal par carte
+│ SCARABÉES                      │
+│ ┌─────────┐ ┌─────────┐        │   cartes plus grandes : un scarabée est
+│ └─────────┘ └─────────┘        │   plus gros qu'une fourmi
+│ MOUCHES                        │
+│ ┌──────┐ ┌──────┐ ┌──────┐     │
+│ └──────┘ └──────┘ └──────┘     │
+└▣──────────────────────────────▣┘
 ```
 
-- **Silhouette de visage à l'échelle 1:1** en trait léger : repère intuitif de taille, sans calcul.
-- **Cases numérotées** : un mal par case, donc plusieurs maux en une seule photo (pratique en atelier). Le cadre des cases n'est pas conservé au détourage.
-- **Taille min/max par archétype** : on borne le résultat pour qu'un dessin minuscule reste visible et qu'un dessin énorme ne recouvre pas tout le visage.
-- La détection des quatre repères et le redressement se font en JavaScript pur (seuil, recherche de 4 carrés sombres, transformation de perspective). Pas besoin d'OpenCV.
-
-Questions ouvertes : échelle exacte (1:1 ou 1:2 ?), taille des cases, impression noir et blanc.
-
----
+- **QR codes** : chacun dit la version de la mise en page (`A`) et son coin. Il en faut au moins 3 sur la photo ; leurs 4 coins donnent jusqu'à 16 points pour redresser la perspective (homographie), quelle que soit l'orientation de la photo.
+- **Le groupe donne l'archétype de départ** (fourmi, scarabée, mouche) ; la fiche du mal permet d'en changer.
+- **Détourage par carte** : éclairage égalisé (fond du papier estimé par blocs), encre = sombre ou colorée, blanc relié au bord de la carte retiré, blancs fermés gardés (remplissage du corps), poussières retirées, recadrage. En revue, toucher un blanc fermé l'enlève (entre deux traits).
+- **Échelle** : les cartes sont à une échelle fixe du visage, ce qui permettra plus tard de garder la taille du dessin (note « taille venue du papier »).
+- Le tout en JavaScript dans le navigateur : [jsQR](https://github.com/cozmo/jsQR) pour lire les QR codes, le reste (homographie, détourage) écrit à la main.
 
 ## 4. Talismans combinatoires — piste pour la phase 4
 

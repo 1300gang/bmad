@@ -131,6 +131,13 @@ const EASY = {
       orbitStartRadius: 0.20,   // rayon initial de la spirale (u)
       spiralRate:       0.004,  // resserrement par seconde (u/s) → ~28 s avant contact
     },
+    HORNET: {                   // F.0 : volant lourd (maux du joueur seulement)
+      hp:          25,
+      speed:       0.03,
+      bounty:      25,
+      orbitStartRadius: 0.24,
+      spiralRate:       0.003,
+    },
   },
 
   // ── Organes vitaux ─────────────────────────────────────
@@ -175,6 +182,8 @@ const NORMAL = {
     BEETLE: { hp: 50,  speed: 0.018, bounty: 25 },
     FLY:    { hp: 10,  speed: 0.05,  bounty: 15,
                orbitStartRadius: 0.22, spiralRate: 0.006 },
+    HORNET: { hp: 32,  speed: 0.035, bounty: 28,     // F.0 : volant lourd (maux du joueur)
+               orbitStartRadius: 0.25, spiralRate: 0.0045 },
   },
 
   organs: {
@@ -210,6 +219,8 @@ const HARD = {
     BEETLE: { hp: 85,  speed: 0.028, bounty: 20 },
     FLY:    { hp: 18,  speed: 0.07,  bounty: 12,
                orbitStartRadius: 0.20, spiralRate: 0.011 },
+    HORNET: { hp: 55,  speed: 0.05,  bounty: 22,
+               orbitStartRadius: 0.24, spiralRate: 0.008 },
   },
 
   organs: {

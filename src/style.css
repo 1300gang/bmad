@@ -1419,3 +1419,277 @@ html, body {
   50% { transform: translateX(5px); }
   75% { transform: translateX(-3px); }
 }
+
+/* ============================================================
+   Phase 2 — Créer : bestiaire (F.0), scan (F.2), fiche du mal (F.3)
+   ============================================================ */
+
+/* Écrans de Créer : panneau plus large, l'overlay défile (marges auto = centré tant que ça tient) */
+.overlay.overlay-wide {
+  align-items: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
+}
+.overlay.overlay-wide .panel {
+  margin: auto 0;
+  max-width: 440px;
+  padding: 24px 16px;
+}
+
+input, textarea, select { font: inherit; }
+input, textarea { user-select: text; -webkit-user-select: text; }
+
+/* --- Bestiaire --- */
+.create-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.create-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #fff;
+  text-decoration: none;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  cursor: pointer;
+}
+.create-action:active { transform: scale(0.98); }
+#scan-btn {
+  background: linear-gradient(90deg, rgba(255, 110, 199, 0.4), rgba(120, 115, 245, 0.4));
+  border-color: rgba(255, 255, 255, 0.45);
+}
+.create-action-icon { font-size: 1.5rem; line-height: 1; }
+
+.panel p.bestiary-count {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  opacity: 0.65;
+}
+.panel p.bestiary-count:empty { display: none; }
+
+.bestiary-empty {
+  text-align: left;
+  padding: 14px 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.25);
+  border-radius: 14px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.bestiary-empty.hidden { display: none; }
+.panel .bestiary-empty p { margin: 0 0 6px; font-size: 0.9rem; }
+.bestiary-empty ol { padding-left: 20px; opacity: 0.85; }
+
+.bestiary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.mau-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 6px;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.mau-card:active { transform: scale(0.97); }
+.mau-card-ingame { border-color: rgba(125, 255, 176, 0.45); }
+.mau-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: radial-gradient(circle at 45% 40%, #f6d2b8, #d9a585);
+}
+.mau-thumb img {
+  position: absolute;
+  inset: 11%;
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+}
+.mau-name {
+  width: 100%;
+  font-size: 0.8rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mau-kind { font-size: 0.68rem; opacity: 0.6; }
+.mau-card-ingame .mau-kind { color: #7dffb0; opacity: 0.85; }
+
+/* --- Scan : état, revue, retouche --- */
+.panel p.scan-status {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.06);
+}
+.panel p.scan-status.hidden { display: none; }
+.panel p.scan-status-error { background: rgba(255, 90, 90, 0.16); border: 1px solid rgba(255, 90, 90, 0.4); }
+.panel p.scan-status-ok    { background: rgba(0, 224, 96, 0.12);  border: 1px solid rgba(0, 224, 96, 0.35); }
+
+.scan-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.scan-grid:empty { display: none; }
+.scan-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.scan-item-off { opacity: 0.45; }
+/* Damier : on voit ce qui est transparent */
+.scan-pic, .retouch-stage {
+  background-color: #fff;
+  background-image:
+    linear-gradient(45deg, #d9d9e3 25%, transparent 25%, transparent 75%, #d9d9e3 75%),
+    linear-gradient(45deg, #d9d9e3 25%, transparent 25%, transparent 75%, #d9d9e3 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+.scan-pic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  padding: 6px;
+  border: none;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+.scan-pic { position: relative; }
+.scan-pic canvas {
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+  object-fit: contain;
+}
+.scan-label { font-size: 0.78rem; font-weight: 700; }
+.scan-toggle {
+  padding: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.scan-item:not(.scan-item-off) .scan-toggle { border-color: rgba(125, 255, 176, 0.5); color: #7dffb0; }
+
+.scan-retouch {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 16px;
+  background: rgba(10, 10, 15, 0.96);
+}
+.scan-retouch.hidden { display: none; }
+.scan-retouch p { margin: 0; font-size: 0.9rem; line-height: 1.4; text-align: center; }
+.retouch-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 12px;
+}
+.retouch-stage canvas {
+  display: block;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+.retouch-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.retouch-actions .btn-secondary { margin-top: 0; }
+
+/* --- Fiche du mal --- */
+.mau-preview {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  text-align: left;
+  min-width: 0;
+}
+.field > span { font-size: 0.75rem; font-weight: 700; opacity: 0.7; }
+.field input, .field textarea, .field select {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 16px;            /* pas de zoom automatique sur iPhone */
+  color: #fff;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+}
+.field textarea { resize: vertical; min-height: 64px; line-height: 1.35; }
+.field select { appearance: none; -webkit-appearance: none; padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent 50%, #fff 50%), linear-gradient(135deg, #fff 50%, transparent 50%);
+  background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+.field select option, .field select optgroup { color: #000; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.panel p.mau-behaviour {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  text-align: left;
+  border-radius: 10px;
+  background: rgba(120, 115, 245, 0.16);
+  border: 1px solid rgba(120, 115, 245, 0.4);
+}
+.mau-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.mau-check input { width: 22px; height: 22px; flex: none; accent-color: #7dffb0; }
+.mau-check input:disabled + span { opacity: 0.6; }
+.btn-danger { border-color: rgba(255, 107, 107, 0.5); color: #ffb3b3; }
+
+/* Préparation de vague : plusieurs dessins du joueur pour un même archétype */
+.wave-mau img + img { margin-left: -6px; }

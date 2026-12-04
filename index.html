@@ -55,7 +55,72 @@
         <div id="level-list" class="level-list"></div>
       </section>
 
-      <!-- Créer / Partager : débloqués, mais pour plus tard (phases 2 et 3) -->
+      <!-- F.0 : Créer — le bestiaire (maux dessinés, gardés sur l'appareil) -->
+      <section id="menu-bestiary" class="menu-view hidden">
+        <button class="menu-back" data-view="home">← Menu</button>
+        <h2 class="menu-heading">Créer</h2>
+        <p class="menu-hint">Dessine tes maux sur la feuille, scanne-la : ils viendront marcher sur ton visage.</p>
+        <div class="create-actions">
+          <!-- F.1 : feuille A4 à imprimer, 4 QR codes aux coins -->
+          <a id="print-sheet" class="create-action" href="./feuille.html" target="_blank" rel="noopener">
+            <span class="create-action-icon">🖨</span>Imprimer la feuille
+          </a>
+          <!-- F.2 : photo de la feuille (appareil photo ou photothèque) -->
+          <button id="scan-btn" class="create-action">
+            <span class="create-action-icon">📷</span>Scanner une feuille
+          </button>
+        </div>
+        <input id="scan-file" type="file" accept="image/*" hidden />
+        <p id="bestiary-count" class="bestiary-count"></p>
+        <div id="bestiary-empty" class="bestiary-empty">
+          <p><b>Ton bestiaire est vide.</b></p>
+          <ol>
+            <li>Imprime la feuille.</li>
+            <li>Dessine le corps de tes maux, la tête en haut.</li>
+            <li>Scanne-la : chaque dessin devient un mal.</li>
+          </ol>
+        </div>
+        <div id="bestiary-grid" class="bestiary-grid"></div>
+        <p id="bestiary-storage" class="menu-storage hidden">Ce navigateur ne garde rien (navigation privée ?) : tes maux seront perdus en fermant la page.</p>
+      </section>
+
+      <!-- F.2 : scan d'une feuille — lecture, revue, retouche -->
+      <section id="menu-scan" class="menu-view hidden">
+        <button id="scan-back" class="menu-back" data-view="create">← Bestiaire</button>
+        <h2 class="menu-heading">Scanner</h2>
+        <p id="scan-status" class="scan-status hidden"></p>
+        <div id="scan-grid" class="scan-grid"></div>
+        <button id="scan-add" class="btn-primary hidden">Ajouter au bestiaire</button>
+        <button id="scan-retry" class="btn-secondary hidden">📷 Reprendre une photo</button>
+      </section>
+
+      <!-- F.3 : fiche du mal -->
+      <section id="menu-mau" class="menu-view hidden">
+        <button id="mau-back" class="menu-back" data-view="create">← Bestiaire</button>
+        <canvas id="mau-preview" class="mau-preview" width="200" height="200" aria-hidden="true"></canvas>
+        <label class="field">
+          <span>Nom</span>
+          <input id="mau-name" type="text" autocomplete="off" placeholder="Le nom de ton mal" />
+        </label>
+        <label class="field">
+          <span>Ce que ce mal représente</span>
+          <textarea id="mau-story" rows="3" placeholder="Ex. : la petite voix qui dit que je n'y arriverai pas"></textarea>
+        </label>
+        <div class="field-row">
+          <label class="field"><span>Déplacement</span><select id="mau-move"></select></label>
+          <label class="field"><span>Corps</span><select id="mau-body"></select></label>
+        </div>
+        <div class="field-row">
+          <label class="field"><span>Taille</span><select id="mau-size"></select></label>
+          <label id="mau-legs" class="field"><span>Pattes</span><select id="mau-length"></select></label>
+        </div>
+        <p id="mau-behaviour" class="mau-behaviour"></p>
+        <label class="mau-check"><input id="mau-ingame" type="checkbox" /><span id="mau-ingame-label"></span></label>
+        <button id="mau-try" class="btn-primary">▶ Essayer sur mon visage</button>
+        <button id="mau-delete" class="btn-secondary btn-danger">🗑 Supprimer</button>
+      </section>
+
+      <!-- Partager : débloqué, mais pour plus tard (phase 3) -->
       <section id="menu-soon" class="menu-view hidden">
         <button class="menu-back" data-view="home">← Menu</button>
         <h2 id="soon-title" class="menu-heading"></h2>
@@ -65,6 +130,16 @@
 
       <p id="error-msg" class="error hidden"></p>
       <p id="storage-msg" class="menu-storage hidden">Ce navigateur ne garde rien (navigation privée ?) : ta progression sera perdue en fermant la page.</p>
+    </div>
+  </div>
+
+  <!-- F.2 : retouche d'un dessin scanné (plein écran, hors du panneau du menu) -->
+  <div id="scan-retouch" class="scan-retouch hidden" role="dialog" aria-label="Retouche du dessin">
+    <p>Touche un blanc à enlever : entre deux traits, dans une boucle.</p>
+    <div class="retouch-stage"><canvas id="retouch-canvas"></canvas></div>
+    <div class="retouch-actions">
+      <button id="retouch-undo" class="btn-secondary">↶ Annuler</button>
+      <button id="retouch-done" class="btn-primary">Fini</button>
     </div>
   </div>
 

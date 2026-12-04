@@ -27,6 +27,12 @@
 //             marche dans la coulée du nez (toboggan)
 //             - pushBack() : recul loin de l'organe visé (rampant : glisse en
 //               arrière sur la peau ; volant : la spirale s'élargit)
+// Story F.4 : dessin du joueur + appendice animé (roues, chenilles,
+//             ailes, hélice) : une texture par image de l'animation
+//             (MauLook), changée selon le temps d'animation ; taille
+//             du CORPS = taille de l'archétype × Taille de la fiche
+//             Pattes : 4 tubes coudés procéduraux (LegRig), pieds posés
+//             sur la peau ; dessinés par EnemySystem (LegRenderer)
 // Story E.8 : pouvoirs des yeux et du nez
 //             - setFrozen() : teinte glacée pendant le Temps suspendu (le
 //               mouvement est arrêté par EnemySystem)
@@ -37,8 +43,10 @@
 
 import * as THREE from 'three';
 import { getSprite } from '../core/SpriteLibrary.js';
-import { mauDrawing } from '../config/maux.js';
+import { mauDrawing, SIZE_SCALE } from '../config/maux.js';
 import { DRAWING_STYLE } from '../config/archetypes.js';
+import { getMauLook } from '../core/MauLook.js';
+import { LegRig } from './LegRig.js';
 
 const _to    = new THREE.Vector3();
 const _tan   = new THREE.Vector3();
@@ -149,6 +157,19 @@ export class Enemy {
     this.sprite = Enemy._buildVisual(this.config, this.mau, style);
     this.mesh.add(this.sprite);
     this._applyTint();
+
+    // F.4 : pattes procédurales (rampant dont la fiche dit « Pattes »)
+    const legs = this.sprite.userData.look?.legs;
+    if (legs && !this.isFlyer) {
+      this.legRig ??= new LegRig({
+        body: (this.config.size ?? 0.08) * (SIZE_SCALE[this.mau?.options?.size] ?? 1),
+        length: legs.length, hips: legs.hips,
+      });
+      this.legColor = legs.color;
+      // Face caméra : corps décollé d'une demi-taille, hanches un peu sous son centre ;
+      // à plat : hanches au ras du dessin, genoux qui se lèvent
+      this.legRig.hipDrop = style === 'billboard' ? 0.12 : 0;
+    }
 
     // Rampant face caméra : la tête du dessin suit le sens de marche à l'écran
     if (style === 'billboard' && !this.isFlyer) {
@@ -267,6 +288,18 @@ export class Enemy {
     if (this.isFlyer) this._updateFlyer(dt * k, target);
     else              this._updateCrawler(dt * k, target, dt);
     this._animate(dt * k);
+    if (this.legRig && this.motion) this._updateLegs(dt * k);
+  }
+
+  /** F.4 : pieds posés sur la peau, pas par paires diagonales, corps qui rebondit. */
+  _updateLegs(dt) {
+    const m = this.motion;
+    this.legRig.update(dt, {
+      root: this.mesh.position, quat: this.mesh.quaternion,
+      ground: m.pos, n: m.n, arrived: m.arrived && this._knock <= 0,
+    }, (p, n, out) => this.surface.projectAlongNormal(p, n, out));
+    // Le dessin suit le rebond du corps (axe y de la racine = normale de la peau)
+    this.sprite.position.y = this.legRig.bob;
   }
 
   // -------------------------------------------------------
@@ -281,26 +314,36 @@ export class Enemy {
     //   wide = largeur, long = longueur (axe tête-queue), yaw = zigzag, roll = roulis
     let wide = 1, long = 1, yaw = 0, roll = 0;
     const s = this.sprite;
+    // F.4 : avec des pattes procédurales, ce sont elles qui marchent → corps plus calme
+    const calm = this.legRig ? 0.35 : 1;
     switch (this.config.anim) {
       case 'trot': // fourmi : trottinement rapide + zigzag
-        wide = 1 + 0.06 * Math.sin(t * 18 + 1.5);
-        long = 1 + 0.09 * Math.sin(t * 18);
-        yaw  = 0.16 * Math.sin(t * 9);
+        wide = 1 + 0.06 * calm * Math.sin(t * 18 + 1.5);
+        long = 1 + 0.09 * calm * Math.sin(t * 18);
+        yaw  = 0.16 * calm * Math.sin(t * 9);
         break;
       case 'sway': // scarabée : roulis lourd + léger écrasement
-        roll = 0.12 * Math.sin(t * 4);
+        roll = 0.12 * calm * Math.sin(t * 4);
         yaw  = 0.05 * Math.sin(t * 2);
-        wide = 1 + 0.05 * Math.sin(t * 8);
-        long = 1 - 0.03 * Math.sin(t * 8);
+        wide = 1 + 0.05 * calm * Math.sin(t * 8);
+        long = 1 - 0.03 * calm * Math.sin(t * 8);
         break;
       case 'buzz': { // mouche : battement d'ailes + vibration
         const flap = Math.abs(Math.sin(t * 40));
-        wide = 1 + 0.22 * flap;
+        // F.4 : ailes ou hélice dessinées et animées → l'écrasement reste discret
+        wide = 1 + (s.userData.look?.fps ? 0.04 : 0.22) * flap;
         long = 1 - 0.05 * flap;
         yaw  = 0.18 * Math.sin(t * 3);
         s.position.set(0.005 * Math.sin(t * 23), 0.005 * Math.sin(t * 31 + 1), 0.005 * Math.sin(t * 17 + 2));
         break;
       }
+    }
+
+    // F.4 : image de l'animation de l'appendice
+    const look = s.userData.look;
+    if (look?.fps) {
+      const f = Math.floor(t * look.fps) % look.textures.length;
+      if (s.material.map !== look.textures[f]) s.material.map = look.textures[f];
     }
 
     const base = s.userData.baseScale;
@@ -607,12 +650,19 @@ export class Enemy {
    * @param {'billboard'|'flat'} style  face caméra (sprite) ou posé à plat (plan)
    */
   static _buildVisual(typeDef, mau, style) {
+    // F.4 : mal du joueur = composition corps + appendice (préparée avant la vague)
+    const look   = getMauLook(mau);
     const url    = mau ? mauDrawing(mau) : typeDef.sprite;
-    const entry  = getSprite(url, typeDef.color);
-    const size   = typeDef.size ?? 0.08;
+    const entry  = look
+      ? { texture: look.textures[0], aspect: look.aspect, ok: true }
+      : getSprite(url, typeDef.color);
+    // Taille du CORPS = archétype × Taille de la fiche ; l'image entière dépasse autour
+    const body   = (typeDef.size ?? 0.08) * (SIZE_SCALE[mau?.options?.size] ?? 1);
+    const size   = body * (look?.bodyScale ?? 1);
     const w = entry.aspect >= 1 ? size : size * entry.aspect;
     const h = entry.aspect >= 1 ? size / entry.aspect : size;
     const ground = typeDef.locomotion !== 'air';
+    const center = look?.center ?? { x: 0.5, y: 0.5 };
 
     let obj;
     if (style === 'billboard') {
@@ -620,12 +670,14 @@ export class Enemy {
         map: entry.texture, transparent: true, alphaTest: 0.2,
       }));
       obj.scale.set(w, h, 1);
+      obj.center.set(center.x, center.y); // pivot = centre du corps (pas de l'image)
       // Rampant : centre décollé d'une demi-taille → sur les bords du visage le
       // dessin dépasse de la silhouette au lieu de s'enfoncer dans la joue
-      obj.userData.lift = ground ? (typeDef.surfaceOffset ?? 0) + size * DRAWING_STYLE.billboardLift : 0;
+      obj.userData.lift = ground ? (typeDef.surfaceOffset ?? 0) + body * DRAWING_STYLE.billboardLift : 0;
     } else {
       // Plan posé à plat : normale = +Y (peau), haut de l'image = +Z (sens de marche)
       const geom = new THREE.PlaneGeometry(w, h);
+      geom.translate((0.5 - center.x) * w, (0.5 - center.y) * h, 0); // centre du corps à l'origine
       geom.rotateX(-Math.PI / 2);
       geom.rotateY(Math.PI);
       obj = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({
@@ -636,6 +688,7 @@ export class Enemy {
       obj.userData.lift = typeDef.surfaceOffset ?? 0;
     }
     obj.userData.style     = style;
+    obj.userData.look      = look;
     obj.userData.baseScale = obj.scale.clone();
     obj.userData.drawingLoaded = entry.ok;
     return obj;

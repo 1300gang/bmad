@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Feuille de maux — Face Tower Defence</title>
+  <!-- F.1 : feuille à imprimer (A4 portrait, sans marge), 4 QR codes aux coins.
+       Mise en page : src/sheet/layout.js ; dessin : src/sheet/sheetSvg.js -->
+  <style>
+    @page { size: A4 portrait; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      background: #1a0a2e;
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .bar {
+      position: sticky; top: 0; z-index: 1;
+      display: flex; gap: 10px; align-items: center; justify-content: space-between;
+      padding: 12px 16px;
+      background: rgba(10, 10, 15, 0.92);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .bar p { margin: 0; font-size: 0.85rem; opacity: 0.8; line-height: 1.35; }
+    .bar button {
+      flex: none;
+      padding: 10px 18px;
+      font-size: 0.95rem; font-weight: 700;
+      color: #fff;
+      background: linear-gradient(90deg, #ff6ec7, #7873f5);
+      border: none; border-radius: 10px;
+      cursor: pointer;
+    }
+    .bar button:disabled { opacity: 0.5; }
+    #sheet { padding: 16px; }
+    #sheet svg {
+      display: block;
+      width: 100%; max-width: 210mm; height: auto;
+      margin: 0 auto;
+      background: #fff;
+      box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+    }
+    #error { color: #ff6b6b; padding: 16px; }
+    @media print {
+      body { background: #fff; }
+      .bar, #error { display: none; }
+      #sheet { padding: 0; }
+      #sheet svg { width: 210mm; height: 297mm; max-width: none; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <p>Imprime en <b>A4</b>, taille réelle (100 %), noir et blanc suffit.<br>Puis dessine et scanne : Créer › Scanner une feuille.</p>
+    <button id="print" disabled>🖨 Imprimer</button>
+  </div>
+  <div id="sheet" aria-label="Feuille de maux à imprimer"></div>
+  <p id="error" hidden></p>
+
+  <script type="module">
+    import { sheetSvg } from './src/sheet/sheetSvg.js';
+    import { LAYOUTS } from './src/sheet/layout.js';
+
+    const params = new URLSearchParams(location.search);
+    const layout = LAYOUTS[params.get('layout') ?? 'A'] ?? LAYOUTS.A;
+    const btn = document.getElementById('print');
+    try {
+      document.getElementById('sheet').innerHTML = await sheetSvg(layout);
+      btn.disabled = false;
+      btn.addEventListener('click', () => window.print());
+    } catch (err) {
+      const e = document.getElementById('error');
+      e.textContent = 'Impossible de préparer la feuille (connexion internet nécessaire la première fois) : ' + err.message;
+      e.hidden = false;
+    }
+  </script>
+</body>
+</html>

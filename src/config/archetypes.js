@@ -57,6 +57,26 @@ export const ARCHETYPES = {
     surfaceOffset: 0,
     ...BALANCE.enemies.FLY,
   },
+  // F.0 : en l'air + lourd. Pas dans les niveaux livrés : maux du joueur (essai, phase 3)
+  HORNET: {
+    id: 'HORNET',
+    label: 'Frelon',
+    locomotion: 'air',
+    size: 0.13,
+    sprite: './assets/maux/fly.svg',
+    color: 0xf5a524,
+    anim: 'buzz',
+    surfaceOffset: 0,
+    ...BALANCE.enemies.HORNET,
+  },
+};
+
+/** F.3 : ce que l'archétype change, en quelques mots (fiche du mal). */
+export const ARCHETYPE_TRAITS = {
+  ANT:    'rapide, fragile',
+  BEETLE: 'lent, très résistant',
+  FLY:    'vole autour de la tête, fragile',
+  HORNET: 'vole, plus lent, résistant',
 };
 
 export const ARCHETYPE_LIST = Object.values(ARCHETYPES);
