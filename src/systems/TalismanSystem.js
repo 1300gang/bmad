@@ -17,12 +17,17 @@
 // Portées : distance entre le point de peau du talisman et le point de peau du
 // mau (rampant) ou sa position (volant), ou le point de peau de l'organe.
 // Tout est dans l'espace local de faceAnchor.group.
+//
+// H.0 – H.2 (phase 4) : perles et plume. Règles effectives = talismanRules()
+// (volants d'abord / seulement, ×volants, éclats de l'Onyx, brûlure du Paon).
+// Un talisman posé se touche pour ouvrir son fil (select) ; thread() enfile
+// une perle ou attache la plume. Le cordon (Cord) pend vers le bas de l'écran.
 // ============================================================
 
 import * as THREE from 'three';
 import { Projectile } from '../entities/Projectile.js';
-import { buildJewel, disposeJewel, SurfaceRibbon, OrganHalo, HALO_PEARLS } from '../entities/TalismanLook.js';
-import { TALISMANS, makeTalisman, talismanRules } from '../config/talismans.js';
+import { buildJewel, disposeJewel, SurfaceRibbon, OrganHalo, HALO_PEARLS, Cord } from '../entities/TalismanLook.js';
+import { TALISMANS, makeTalisman, talismanRules, threadBlocker, itemPrice, withItem, BEADS, FEATHERS } from '../config/talismans.js';
 import { ORGANS } from '../config/organs.js';
 
 const _worldPos = new THREE.Vector3();
@@ -36,6 +41,11 @@ const _UP       = new THREE.Vector3(0, 1, 0);
 const _RIGHT    = new THREE.Vector3(1, 0, 0);
 const _hit      = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
 const _slotHit  = { point: new THREE.Vector3(), normal: new THREE.Vector3() };
+const _gLocal   = new THREE.Vector3();
+const _gWorld   = new THREE.Vector3();
+const _mInv     = new THREE.Matrix4();
+const _tan      = new THREE.Vector3();
+const _q        = new THREE.Vector3();
 
 /** Seuil screen-space (px) pour snapper un tap vers l'emplacement le plus proche */
 const TAP_THRESHOLD_PX = 100;
@@ -49,6 +59,13 @@ const PUSH_WAVE_TIME = 0.4;
 const SLOW_SOUND_COOLDOWN = 1.5;
 /** Recalcul de la forme des couronnes (l'organe bouge un peu avec les expressions) */
 const HALO_RELAYOUT = 2;
+/** H.2 : seuil (px) pour toucher un talisman posé */
+const SELECT_THRESHOLD_PX = 70;
+/** H.1 : la gravité a tourné de plus de 3° dans l'espace du visage → chemin du cordon recalculé */
+const CORD_REPATH_COS = Math.cos(3 * Math.PI / 180);
+/** H.0 : durée de l'éclat de l'Onyx (s) */
+const BURST_TIME = 0.28;
+const _burstGeo = new THREE.SphereGeometry(1, 12, 8);
 
 export class TalismanSystem extends EventTarget {
   /**
@@ -69,6 +86,14 @@ export class TalismanSystem extends EventTarget {
     this.talismans   = [];
     this.projectiles = [];
     this._waves      = [];   // ondes de l'Éventail en cours
+    this._bursts     = [];   // H.0 : éclats de l'Onyx en cours
+    this._gravity    = new THREE.Vector3(0, -1, 0); // H.1 : bas de l'écran, espace du visage
+
+    // H.2 : talisman touché (fil ouvert), sa portée et l'aperçu d'une perle
+    this._selected      = null;
+    this._selRing       = null;
+    this._selPreviewRing = null;
+    this._selItem       = null;
 
     this._enemySystem = null;
     this._economy     = null;
@@ -128,6 +153,7 @@ export class TalismanSystem extends EventTarget {
     const def = TALISMANS[core];
     if (!def) return;
     if (this._placementMode) this._cleanupPlacement();
+    this.deselect(); // H.2 : choisir un talisman à poser ferme le fil
 
     this._placementMode     = true;
     this._selectedType      = def;
@@ -227,6 +253,11 @@ export class TalismanSystem extends EventTarget {
       soundCd: 0,
       ring: null,    // anneau de portée sur la peau (SLOW, PUSH)
       aura: null,    // SLOW : ruban d'aura permanent
+      zone: slot.config.zone ?? 'cheek', // H.0 : longueur max du cordon
+      spent: rules.cost,                 // H.2 : or investi (talisman + perles + plume)
+      cord: null,                        // H.1 : cordon (perles + plume)
+      cordG: new THREE.Vector3(),        // H.1 : gravité du dernier calcul du chemin
+      cordDirty: false,
     };
     if (rules.id === 'SLOW' || rules.id === 'PUSH') t.ring = this.surfaceRing(t.point, t.normal, rules.range);
     if (rules.id === 'SLOW') {
@@ -259,11 +290,18 @@ export class TalismanSystem extends EventTarget {
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const proj = this.projectiles[i];
         proj.update(dt, enemies);
-        if (proj.dead) { proj.dispose(); this.projectiles.splice(i, 1); }
+        if (proj.dead) {
+          if (proj.hit && proj.splash) this._splash(proj, enemies); // H.0 : Onyx
+          proj.dispose();
+          this.projectiles.splice(i, 1);
+        }
       }
       this._updateWaves(dt);
+      this._updateBursts(dt);
       this._updateShields(dt);
     }
+    this._updateCords(dt);
+    this._updateSelection();
     this._updatePlacement();
   }
 
@@ -283,7 +321,8 @@ export class TalismanSystem extends EventTarget {
         let count = 0;
         for (const e of enemies) {
           if (!e.alive || !this._inRange(t, e)) continue;
-          e.slowFactor = Math.min(e.slowFactor, r.slowFactor); // pas de cumul : le plus fort gagne
+          // pas de cumul : le plus fort gagne. H.0 : Azur = plus fort sur ce qui vole
+          e.slowFactor = Math.min(e.slowFactor, e.isFlyer ? (r.slowFactorAir ?? r.slowFactor) : r.slowFactor);
           count++;
         }
         t.soundCd -= dt;
@@ -301,8 +340,9 @@ export class TalismanSystem extends EventTarget {
         let pushed = 0;
         for (const e of enemies) {
           if (!e.alive || !this._inRange(t, e)) continue;
-          e.pushBack(r.pushDistance);
-          e.takeDamage(r.damage);
+          const k = e.isFlyer ? (r.airMult ?? 1) : 1; // H.0 : Azur
+          e.pushBack(r.pushDistance * k);
+          e.takeDamage(r.damage * k);
           pushed++;
         }
         if (!pushed) break; // n'attend pas : repousse dès qu'un mau entre
@@ -326,26 +366,66 @@ export class TalismanSystem extends EventTarget {
     return t.point.distanceTo(e.groundPos) <= t.rules.range;
   }
 
+  /**
+   * Cible de l'Épine : le mau le plus proche à portée.
+   * H.0 : Faucon = seulement ce qui vole ; Azur = ce qui vole d'abord.
+   */
   _nearest(t, enemies) {
-    let best = null, bestDist = Infinity;
+    const r = t.rules;
+    let best = null, bestDist = Infinity, bestAir = false;
     for (const e of enemies) {
       if (!e.alive) continue;
+      if (r.airOnly && !e.isFlyer) continue;
       const d = t.point.distanceTo(e.groundPos);
-      if (d <= t.rules.range && d < bestDist) { bestDist = d; best = e; }
+      if (d > r.range) continue;
+      const air = !!r.airFirst && e.isFlyer;
+      if ((air && !bestAir) || (air === bestAir && d < bestDist)) { bestDist = d; best = e; bestAir = air; }
     }
     return best;
   }
 
   _fire(t, target) {
     t.fx = 1;
-    this.projectiles.push(new Projectile({
+    const proj = new Projectile({
       position:    t.point.clone().addScaledVector(t.normal, 0.012),
       target,
       damage:      t.rules.damage,
       color:       t.rules.fxColor,
       parentGroup: this.parentGroup,
-    }));
+      airMult:     t.rules.airMult ?? 1,
+    });
+    proj.splash = t.rules.splash ?? null; // H.0 : Onyx
+    this.projectiles.push(proj);
     this.onEffect?.('ATTACK');
+  }
+
+  // -------------------------------------------------------
+  // H.0 — Onyx : les tirs éclatent sur les maux autour de l'impact
+  // -------------------------------------------------------
+
+  _splash(proj, enemies) {
+    const { point, enemy: hitEnemy } = proj.hit;
+    const { radius, share } = proj.splash;
+    for (const e of enemies) {
+      if (!e.alive || e === hitEnemy) continue;
+      if (e.mesh.position.distanceTo(point) > radius) continue;
+      e.takeDamage(proj.damage * share * (e.isFlyer ? proj.airMult : 1));
+    }
+    const mat = new THREE.MeshBasicMaterial({ color: 0x3a3340, transparent: true, opacity: 0.55, depthWrite: false });
+    const mesh = new THREE.Mesh(_burstGeo, mat);
+    mesh.position.copy(point);
+    this.parentGroup.add(mesh);
+    this._bursts.push({ mesh, k: 0, radius });
+  }
+
+  _updateBursts(dt) {
+    for (let i = this._bursts.length - 1; i >= 0; i--) {
+      const b = this._bursts[i];
+      b.k += dt / BURST_TIME;
+      if (b.k >= 1) { b.mesh.parent?.remove(b.mesh); b.mesh.material.dispose(); this._bursts.splice(i, 1); continue; }
+      b.mesh.scale.setScalar(b.radius * (0.3 + 0.7 * b.k));
+      b.mesh.material.opacity = 0.55 * (1 - b.k);
+    }
   }
 
   // -------------------------------------------------------
@@ -395,16 +475,27 @@ export class TalismanSystem extends EventTarget {
     const targets = this._enemySystem.organTargets;
 
     // Source de bouclier de chaque organe : l'Égide la plus forte qui le couvre
+    // H.0 : Paon — les maux au contact d'un organe couvert brûlent (la plus forte brûlure gagne)
+    const enemies = this._enemySystem.enemies;
     for (const id of Object.keys(econ.organs)) {
       const tg = targets[id];
-      let best = null;
+      let best = null, burner = null;
       if (tg && econ.isOrganAlive(id)) {
         for (const t of this.talismans) {
           if (t.rules.id !== 'PROTECT' || t.point.distanceTo(tg.point) > t.rules.range) continue;
           if (!best || t.rules.shield > best.shield) best = t.rules;
+          if (t.rules.burn > (burner?.rules.burn ?? 0)) burner = t;
         }
       }
       econ.setShieldSource(id, best);
+      if (burner) {
+        const radius = ORGANS[id]?.damageRadius ?? 0.07;
+        for (const e of enemies) {
+          if (!e.alive || e.groundPos.distanceTo(tg.point) >= radius) continue;
+          e.burn(burner.rules.burn * dt);
+          burner.fx = Math.max(burner.fx, 0.6);
+        }
+      }
     }
     econ.updateShields(dt);
 
@@ -456,7 +547,11 @@ export class TalismanSystem extends EventTarget {
 
     if (this._previewSlot !== this._selectedSlotIndex) this._refreshPreview(hit);
 
-    // Couronnes fantômes : suivent les organes couverts
+    this._followPreviewHalos();
+  }
+
+  /** Couronnes fantômes : suivent les organes couverts (placement ou fil d'une Égide). */
+  _followPreviewHalos() {
     const targets = this._enemySystem?.organTargets ?? {};
     for (const id of this._previewCovered) {
       const h = this._previewHalos[id];
@@ -473,23 +568,225 @@ export class TalismanSystem extends EventTarget {
     this._previewRing.setPoints(ring.pts, ring.nrm, 0.006);
     this._previewRing.mesh.visible = true;
 
-    this._previewCovered = def.id === 'PROTECT' ? this.coveredOrgans(hit.point, def.range) : [];
-    const targets = this._enemySystem?.organTargets ?? {};
-    for (const h of Object.values(this._previewHalos)) h.group.visible = false;
-    for (const id of this._previewCovered) {
-      let h = this._previewHalos[id];
-      if (!h) {
-        h = this._previewHalos[id] = new OrganHalo(def.fxColor, { ghost: true });
-        this.parentGroup.add(h.group);
-      }
-      this._layoutHalo(h, id, targets[id]);
-      h.group.visible = true;
-    }
+    this._showCovered(def.id === 'PROTECT' ? this.coveredOrgans(hit.point, def.range) : [], def.fxColor);
 
     this.dispatchEvent(new CustomEvent('placementPreview', {
       detail: { type: def, slot: this.slots[this._previewSlot].config, covered: this._previewCovered },
     }));
   }
+
+  /** Couronnes fantômes sur ces organes (aperçu de l'Égide), les autres cachées. */
+  _showCovered(ids, color) {
+    this._previewCovered = ids;
+    const targets = this._enemySystem?.organTargets ?? {};
+    for (const h of Object.values(this._previewHalos)) h.group.visible = false;
+    for (const id of ids) {
+      if (!targets[id]) continue;
+      let h = this._previewHalos[id];
+      if (!h) {
+        h = this._previewHalos[id] = new OrganHalo(color, { ghost: true });
+        this.parentGroup.add(h.group);
+      }
+      this._layoutHalo(h, id, targets[id]);
+      h.group.visible = true;
+    }
+  }
+
+  // -------------------------------------------------------
+  // H.0 / H.2 — Perles et plume : enfiler, règles nouvelles
+  // -------------------------------------------------------
+
+  /** Nouveau modèle → règles, anneaux de portée, cordon. */
+  _applyModel(t, model) {
+    const oldRange = t.rules.range;
+    t.model = model;
+    t.rules = talismanRules(model);
+    if (t.ring && t.rules.range !== oldRange) {
+      t.ring = this.surfaceRing(t.point, t.normal, t.rules.range);
+      t.aura?.setPoints(t.ring.pts, t.ring.nrm, 0.005);
+    }
+    if (model.beads.length || model.feather) {
+      if (!t.cord) {
+        t.cord = new Cord();
+        this.parentGroup.add(t.cord.group);
+      }
+      t.cord.setItems(model.beads, model.feather);
+      t.cordDirty = true;
+    }
+  }
+
+  /**
+   * H.2 : enfile une perle ou attache la plume sur un talisman posé.
+   * @param {object} t  talisman posé
+   * @param {{ kind: 'bead'|'feather', id: string }} item
+   * @param {function} spendFn  (cost:number) → boolean
+   * @returns {boolean}
+   */
+  thread(t, item, spendFn) {
+    if (!t || !this.talismans.includes(t)) return false;
+    const blocker = threadBlocker(t.model, t.zone, item);
+    if (blocker) {
+      this.dispatchEvent(new CustomEvent('threadFailed', { detail: { reason: blocker } }));
+      return false;
+    }
+    const price = itemPrice(t.model, item);
+    if (!spendFn(price)) {
+      this.dispatchEvent(new CustomEvent('threadFailed', { detail: { reason: 'not_enough_gold' } }));
+      return false;
+    }
+    t.spent += price;
+    this._applyModel(t, withItem(t.model, item));
+    t.fx = 1;
+    const def = item.kind === 'bead' ? BEADS[item.id] : FEATHERS[item.id];
+    if (this._selected === t) { this._selItem = null; this._refreshSelection(); }
+    this.dispatchEvent(new CustomEvent('threaded', {
+      detail: { talisman: t, item, price, label: def.fullLabel, talismanLabel: t.rules.label },
+    }));
+    return true;
+  }
+
+  // -------------------------------------------------------
+  // H.1 — Cordons : pendent vers le bas de l'écran, sur la peau
+  // -------------------------------------------------------
+
+  /** Bas de l'écran ramené dans l'espace du visage (le visage peut être penché). */
+  _updateGravity() {
+    this.parentGroup.updateWorldMatrix?.(true, false);
+    _mInv.copy(this.parentGroup.matrixWorld).invert();
+    _gWorld.set(0, -1, 0).applyQuaternion(this.camera.quaternion);
+    _gLocal.copy(_gWorld).transformDirection(_mInv);
+    if (_gLocal.lengthSq() > 1e-8) this._gravity.copy(_gLocal);
+  }
+
+  _updateCords(dt) {
+    let gravityDone = false;
+    for (const t of this.talismans) {
+      if (!t.cord) continue;
+      if (!gravityDone) { this._updateGravity(); gravityDone = true; }
+      if (t.cordDirty || t.cordG.dot(this._gravity) < CORD_REPATH_COS) {
+        t.cord.setTargets(this._cordPath(t, this._gravity, t.cord.steps()));
+        t.cordG.copy(this._gravity);
+        t.cordDirty = false;
+      }
+      t.cord.update(dt);
+    }
+  }
+
+  /**
+   * Chemin du cordon sur la peau : depuis le centre du bijou, des pas de
+   * longueur `steps[i]` dans le sens de la gravité (projetée sur la peau),
+   * chaque point reprojeté sur la tête.
+   * @returns {{ point: THREE.Vector3, normal: THREE.Vector3 }[]}
+   */
+  _cordPath(t, g, steps) {
+    const out = [];
+    const p = t.point.clone(), n = t.normal.clone();
+    for (const len of steps) {
+      _tan.copy(g).addScaledVector(n, -g.dot(n));
+      // Peau face au bas de l'écran (dessous du menton) : on descend le long du visage
+      if (_tan.lengthSq() < 0.02) _tan.set(0, -1, 0).addScaledVector(n, n.y);
+      _tan.normalize();
+      _q.copy(p).addScaledVector(_tan, len);
+      const hit = this.surface.project(_q, _hit);
+      if (hit) { p.copy(hit.point); n.copy(hit.normal); }
+      else p.copy(_q);
+      out.push({ point: p.clone(), normal: n.clone() });
+    }
+    return out;
+  }
+
+  // -------------------------------------------------------
+  // H.2 — Toucher un talisman posé : son fil
+  // -------------------------------------------------------
+
+  /**
+   * Le talisman posé le plus proche d'un toucher (à l'écran), ou null.
+   * @param {number} screenX  clientX
+   * @param {number} screenY  clientY
+   */
+  talismanAt(screenX, screenY) {
+    let best = null, bestDist = Infinity;
+    const W = window.innerWidth, H = window.innerHeight;
+    for (const t of this.talismans) {
+      _ndcPos.copy(t.point);
+      this.parentGroup.localToWorld(_ndcPos);
+      _ndcPos.project(this.camera);
+      if (_ndcPos.z > 1) continue;
+      const sx = (_ndcPos.x *  0.5 + 0.5) * W;
+      const sy = (_ndcPos.y * -0.5 + 0.5) * H;
+      const d = Math.hypot(sx - screenX, sy - screenY);
+      if (d < bestDist) { bestDist = d; best = t; }
+    }
+    return bestDist <= SELECT_THRESHOLD_PX ? best : null;
+  }
+
+  /** Ouvre le fil d'un talisman posé : il s'allume, sa portée se dessine. */
+  select(t) {
+    if (!t || !this.talismans.includes(t)) return;
+    if (this._placementMode) this.exitPlacementMode();
+    this._selected = t;
+    this._selItem = null;
+    if (!this._selRing) {
+      this._selRing = new SurfaceRibbon(RING_SEGMENTS, 0xffffff, { width: 0.006, opacity: 0.85 });
+      this._selPreviewRing = new SurfaceRibbon(RING_SEGMENTS, 0xffffff, { width: 0.005, opacity: 0.5 });
+      this.parentGroup.add(this._selRing.mesh, this._selPreviewRing.mesh);
+    }
+    this._refreshSelection();
+    this.dispatchEvent(new CustomEvent('selectionChanged', { detail: { talisman: t } }));
+  }
+
+  /** Ferme le fil. */
+  deselect() {
+    if (!this._selected) return;
+    this._selected = null;
+    this._selItem = null;
+    if (this._selRing) { this._selRing.mesh.visible = false; this._selPreviewRing.mesh.visible = false; }
+    if (!this._placementMode) this._showCovered([], 0);
+    this.dispatchEvent(new CustomEvent('selectionChanged', { detail: { talisman: null } }));
+  }
+
+  /** Aperçu d'une perle / plume choisie dans le fil (portée nouvelle, organes couverts). */
+  previewItem(item) {
+    if (!this._selected) return;
+    this._selItem = item ?? null;
+    this._refreshSelection();
+  }
+
+  _refreshSelection() {
+    const t = this._selected;
+    if (!t) return;
+    const color = t.rules.fxColor;
+    this._selRing.material.color.setHex(color);
+    this._selPreviewRing.material.color.setHex(color);
+    const ring = this.surfaceRing(t.point, t.normal, t.rules.range);
+    this._selRing.setPoints(ring.pts, ring.nrm, 0.007);
+    this._selRing.mesh.visible = true;
+
+    const after = this._selItem ? talismanRules(withItem(t.model, this._selItem)) : null;
+    const showAfter = after && Math.abs(after.range - t.rules.range) > 1e-6;
+    if (showAfter) {
+      const r2 = this.surfaceRing(t.point, t.normal, after.range);
+      this._selPreviewRing.setPoints(r2.pts, r2.nrm, 0.007);
+    }
+    this._selPreviewRing.mesh.visible = !!showAfter;
+
+    const range = (after ?? t.rules).range;
+    this._showCovered(t.rules.id === 'PROTECT' ? this.coveredOrgans(t.point, range) : [], color);
+  }
+
+  _updateSelection() {
+    const t = this._selected;
+    if (!t) return;
+    if (!this.talismans.includes(t)) { this.deselect(); return; }
+    t.fx = Math.max(t.fx, 0.35 + 0.3 * Math.sin(performance.now() / 180));
+    const ud = t.mesh.userData;
+    ud.fill.emissiveIntensity  = ud.baseEmissive + 1.2 * t.fx;
+    ud.pearl.emissiveIntensity = 0.45 + 1.5 * t.fx;
+    this._followPreviewHalos();
+  }
+
+  /** Talisman dont le fil est ouvert (ou null). */
+  get selected() { return this._selected; }
 
   // -------------------------------------------------------
   // Géométrie sur la peau
@@ -550,10 +847,17 @@ export class TalismanSystem extends EventTarget {
     this.projectiles = [];
     for (const w of this._waves) w.ribbon.dispose();
     this._waves = [];
+    for (const b of this._bursts) { b.mesh.parent?.remove(b.mesh); b.mesh.material.dispose(); }
+    this._bursts = [];
+    this.deselect();
+    this._selRing?.dispose();
+    this._selPreviewRing?.dispose();
+    this._selRing = this._selPreviewRing = null;
     for (const t of this.talismans) {
       t.mesh.parent?.remove(t.mesh);
       disposeJewel(t.mesh);
       t.aura?.dispose();
+      t.cord?.dispose();
     }
     this.talismans = [];
     for (const h of [...Object.values(this._halos), ...Object.values(this._previewHalos)]) h.dispose();

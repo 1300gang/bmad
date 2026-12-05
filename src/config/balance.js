@@ -100,6 +100,39 @@ const POWERS = {
 
 
 // ============================================================
+// PERLES ET PLUMES (H.0) — talismans combinatoires, partagés par les 3 presets
+//
+// Les prix sont une part du prix du talisman : ils suivent le preset.
+// Les perles d'un même type s'additionnent (2 Ambre = +30 % de portée),
+// la plume s'applique ensuite (multiplicateurs).
+// ============================================================
+const BEADS = {
+  beadShare:   0.35,      // prix d'une perle = 35 % du prix du talisman…
+  beadGrowth:  0.35,      // …+35 % par perle déjà enfilée (Épine : 35, 45, 60, 70g)
+  featherShare: 0.8,      // prix d'une plume = 80 % du prix du talisman
+  capacity: { forehead: 4, cheek: 3, chin: 2 },   // perles max selon l'emplacement (la plume ne compte pas)
+
+  // Perles (par perle enfilée)
+  REACH:  { range: 0.15 },                // Ambre  : +15 % de portée
+  FORCE:  { power: 0.35 },                // Grenat : +35 % de puissance (dégâts, ralentissement, recul, bouclier)
+  QUICK:  { pace: 0.25 },                 // Jade   : +25 % de cadence (tirs, impulsions, recharge du bouclier)
+  SKY:    { air: 0.50 },                  // Azur   : +50 % contre ce qui vole (et l'Épine le vise d'abord)
+  SPLASH: { radius: 0.07, share: 0.4 },   // Onyx   : éclats autour de l'impact de l'Épine (40 % des dégâts par perle)
+
+  // Plumes (une seule par talisman) : multiplicateurs
+  slowMax: 0.92,          // force de ralentissement maximale (1 − slowFactor) : jamais d'arrêt complet
+  FALCON:     { fireRate: 2, range: 1.3, damage: 1.5 },       // Épine : ne vise que ce qui vole (une mouche meurt déjà en 1 tir : tirs et portée comptent plus)
+  WOODPECKER: { damage: 3, fireRate: 0.5 },                   // Épine : coups lourds, perce les carapaces
+  OWL:        { strength: 1.7, range: 0.75 },                 // Ancre : presque à l'arrêt, portée réduite
+  HERON:      { strength: 0.6, range: 1.6 },                  // Ancre : très large, ralentit moins
+  SWALLOW:    { pushInterval: 0.5, pushDistance: 0.7 },       // Éventail : impulsions 2× plus fréquentes
+  EAGLE:      { pushDistance: 2, damage: 3, pushInterval: 1.5 }, // Éventail : grand coup, plus lent
+  SWAN:       { shield: 2, shieldRegen: 0.5 },                // Égide : bouclier double, recharge lente
+  PEACOCK:    { burn: 6 },                                    // Égide : PV/s perdus par les maux qui mordent un organe protégé
+};
+
+
+// ============================================================
 // PRESET : EASY
 // Idéal pour tester le placement des talismans et observer
 // les ennemis sans pression de temps.
@@ -167,6 +200,9 @@ const EASY = {
 
   // ── Pouvoirs des organes (E.6) ─────────────────────────
   powers: POWERS,
+
+  // ── Perles et plumes des talismans (H.0) ───────────────
+  beads: BEADS,
 };
 
 
@@ -202,6 +238,7 @@ const NORMAL = {
 
   organFx: ORGAN_FX,
   powers:  POWERS,
+  beads:   BEADS,
 };
 
 
@@ -239,6 +276,7 @@ const HARD = {
 
   organFx: ORGAN_FX,
   powers:  POWERS,
+  beads:   BEADS,
 };
 
 

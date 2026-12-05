@@ -95,14 +95,41 @@ Choix faits en route (à valider) :
 
 ### Phase 4 — APPROFONDIR
 
-- **Talismans combinatoires** (voir § 4).
-- **Animations personnalisées** dans l'éditeur numérique (images clés dessinées).
-- **Conseil dynamique** : règles simples qui analysent les vagues (« beaucoup de mouches → un talisman anti-volants ? »). Suggestions facultatives.
-- ~~**Pouvoirs des yeux et du nez.**~~ Avancés en phase 1 (E.8).
+#### Décisions du 05/12/2026 (lancement de la phase 4)
+
+| # | Sujet | Décision |
+|---|-------|----------|
+| 11 | Périmètre | Cette fois : **talismans combinatoires + conseil dynamique**. Le reste de la phase 4 attend (liste ci-dessous). |
+| 12 | Où enfiler | **En jeu, sur un talisman posé**, avec l'or de la partie (comme une amélioration de tour). La longueur max dépend de l'emplacement. |
+
+Talismans combinatoires et conseil *(version 1 terminée, testée sur téléphone)* :
+
+| Story | Contenu |
+|-------|---------|
+| [H.0](../stories/H.0.story.md) | Perles et plumes : 5 perles (Ambre, Grenat, Jade, Azur, Onyx), 2 plumes par talisman, prix, longueur selon l'emplacement |
+| [H.1](../stories/H.1.story.md) | Le cordon qui pend vers le bas de l'écran, sur la peau, et se balance |
+| [H.2](../stories/H.2.story.md) | Enfiler en jeu : toucher un talisman posé ouvre son fil (avant → après, Enfiler) ; une bulle « Touche-moi » le montre la première fois |
+| [H.3](../stories/H.3.story.md) | Conseil dynamique : une suggestion facultative d'après la vague à venir et les organes |
+
+Choix faits en route (à valider) :
+
+- **Noms** des perles (pierres) et des plumes (oiseaux), provisoires comme ceux des talismans.
+- Prix : une perle = 35 % du prix du talisman, **+35 % par perle déjà enfilée** (Épine : 35, 45, 60, 70g) ; une plume = 80 %. Longueur : front 4, joue 3, menton 2. Réglé après un essai où les perles coûtaient trop cher pour ce qu'elles donnaient.
+- **Pas de revente ni de retrait** : un fil est définitif (pour l'instant).
+- Le fil **ne met pas le jeu en pause**, comme le placement.
+- Les portées du fil sont affichées **en cm** (largeur du visage ≈ 14 cm), plus parlant que les unités du jeu.
+- Le conseil passe en premier un **organe faible** (sous 50 %), puis volants, carapaces, nuée, fourmis. Un seul à la fois, en préparation seulement.
+- Le Paon brûle les maux au contact d'un organe couvert **même bouclier vide**.
+- L'éditeur « on glisse des perles sur un fil » est ici un choix au doigt + **Enfiler** (pas de glisser-déposer).
+
+Encore à faire dans la phase 4 :
+
+- **Animations personnalisées** (images clés dessinées) — l'éditeur numérique étant abandonné (décision 7), par la feuille : une carte double = 2 images.
 - **Soins** : régénération lente ou soins pour effacer les malus.
-- **Passerelle avec Portrait Augmenté** : réutiliser ses dessins, ou relier un récit à un niveau.
+- **Passerelle avec Portrait Augmenté** : réutiliser ses dessins (l'Atelier AR exporte des PNG détourés), ou relier un récit à un niveau.
 - **Taille venue du papier** : la taille du dessin sur la carte donne sa taille sur le visage (la feuille est déjà à l'échelle, voir § 3).
 - **Mille-pattes** : plein de pattes ou plein de roues, un corps long sur lequel on peut écrire des mots ; nouvelle feuille (nouvelle mise en page, mêmes QR codes).
+- ~~**Pouvoirs des yeux et du nez.**~~ Avancés en phase 1 (E.8).
 
 ---
 
@@ -153,7 +180,7 @@ Inspiration : talismans à cordon, perles et plumes, et logique de nodes de Supe
 - **Plume** : en bout de cordon, une spécialisation forte (ex. « tueur de mouches »). C'est là que le conseil dynamique peut suggérer quelque chose.
 - **Le cordon pend vraiment sur le visage**, avec la gravité de l'écran : la puissance d'un talisman se lit à sa longueur.
 - **Longueur maximale selon l'emplacement** (front : long, joue : moyen, menton : court) : une contrainte spatiale de plus.
-- **Éditeur** : on glisse des perles sur un fil, comme des blocs de nodes.
+- **Éditeur** : on glisse des perles sur un fil, comme des blocs de nodes. *(H.2 : choix au doigt puis « Enfiler », en jeu.)*
 
 Modèle de données, prévu dès la phase 1 (E.3) :
 

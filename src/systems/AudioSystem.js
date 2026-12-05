@@ -132,6 +132,23 @@ export class AudioSystem {
     this._tone({ freq: 2349, type: 'sine', attack: 0.004, sustain: 0.04, release: 0.3, gain: 0.07, delay: 0.14 });
   }
 
+  // -------------------------------------------------------
+  // H.2 — Perles et plumes
+  // -------------------------------------------------------
+
+  /** Perle enfilée : deux petits chocs de verre qui descendent le fil */
+  playBead() {
+    this._tone({ freq: 2093, type: 'sine', attack: 0.002, sustain: 0.02, release: 0.12, gain: 0.1 });
+    this._tone({ freq: 1568, type: 'sine', attack: 0.002, sustain: 0.02, release: 0.16, gain: 0.1, delay: 0.09 });
+    this._tone({ freq: 1175, type: 'triangle', attack: 0.002, sustain: 0.02, release: 0.2, gain: 0.07, delay: 0.17 });
+  }
+
+  /** Plume attachée : souffle doux + note claire */
+  playFeather() {
+    this._noise({ duration: 0.35, filterFreq: 2600, gain: 0.12 });
+    this._tone({ freq: 988, type: 'sine', attack: 0.03, sustain: 0.08, release: 0.35, gain: 0.08, delay: 0.1, freqEnd: 1319 });
+  }
+
   /** Bourrasque : coup de vent qui passe */
   playGust() {
     this._noise({ duration: 0.7, filterFreq: 1800, gain: 0.3 });

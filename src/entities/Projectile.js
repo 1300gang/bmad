@@ -25,10 +25,14 @@ export class Projectile {
    * @param {number}          opts.damage
    * @param {number}          opts.color       Hex color
    * @param {THREE.Group}     opts.parentGroup faceAnchor.group
+   * @param {number}          [opts.airMult]   H.0 : multiplicateur contre ce qui vole (Azur, Faucon)
    */
-  constructor({ position, target, damage, color, parentGroup }) {
+  constructor({ position, target, damage, color, parentGroup, airMult = 1 }) {
     this.target     = target;
     this.damage     = damage;
+    this.airMult    = airMult;
+    /** H.0 : { enemy, point, damage } quand le projectile touche (éclats de l'Onyx) */
+    this.hit        = null;
     this.parentGroup = parentGroup;
     this.ttl        = PROJ_TTL;
     this.dead       = false;
@@ -74,7 +78,9 @@ export class Projectile {
     for (const enemy of enemies) {
       if (!enemy.alive) continue;
       if (this.mesh.position.distanceTo(enemy.mesh.position) < HIT_RADIUS) {
-        enemy.takeDamage(this.damage);
+        const damage = this.damage * (enemy.isFlyer ? this.airMult : 1);
+        enemy.takeDamage(damage);
+        this.hit = { enemy, point: this.mesh.position.clone(), damage };
         this.dead = true;
         return;
       }

@@ -79,6 +79,8 @@ const FLY_MIN_ALT   = 0.03;
 const KNOCK_SPEED   = 0.45;
 /** Teinte d'un mau ralenti (multiplie le dessin). */
 const SLOW_TINT     = [0.55, 0.78, 1.45];
+/** H.0 : teinte d'un mau qui brûle (Égide au Paon). */
+const BURN_TINT     = [1.7, 0.85, 0.5];
 /** E.8 : teinte d'un mau figé par le Temps suspendu. */
 const FROZEN_TINT   = [0.72, 0.95, 1.7];
 /** E.8 : vitesse de la glissade d'un rampant chassé par la Bourrasque (unités/s). */
@@ -126,6 +128,9 @@ export class Enemy {
     /** E.4 : accélération de cette frame (coulée du nez), remise à 1 après usage. */
     this.slideFactor = 1;
     this._slowed    = false;
+    /** H.0 : brûlé cette frame par une Égide au Paon (posé par TalismanSystem, consommé ici) */
+    this.burnFrame  = false;
+    this._burning   = false;
     this._knock     = 0; // recul restant à parcourir (rampant)
     this._knockDir  = null; // E.8 : direction imposée du recul (Bourrasque), sinon loin de l'organe
     this._frozen    = false; // E.8 : Temps suspendu
@@ -209,6 +214,17 @@ export class Enemy {
     if (this.hp <= 0) { this.hp = 0; this.alive = false; }
   }
 
+  /**
+   * H.0 : brûlure (Égide au Paon) — PV perdus en continu, sans flash blanc à
+   * chaque frame : le mau prend une teinte orangée tant qu'il brûle.
+   */
+  burn(amount) {
+    if (!this.alive) return;
+    this.hp -= amount;
+    this.burnFrame = true;
+    if (this.hp <= 0) { this.hp = 0; this.alive = false; }
+  }
+
   /** Flash blanc sur le dessin au moment de l'impact — effet juice. */
   _flashHit() {
     const mat = this.sprite?.material;
@@ -223,8 +239,9 @@ export class Enemy {
   _applyTint() {
     const mat = this.sprite?.material;
     if (!mat || this._flashing) return;
-    if (this._frozen)      mat.color.setRGB(...FROZEN_TINT);
-    else if (this._slowed) mat.color.setRGB(...SLOW_TINT);
+    if (this._frozen)       mat.color.setRGB(...FROZEN_TINT);
+    else if (this._burning) mat.color.setRGB(...BURN_TINT);
+    else if (this._slowed)  mat.color.setRGB(...SLOW_TINT);
     else              mat.color.setRGB(1, 1, 1);
   }
 
@@ -283,6 +300,9 @@ export class Enemy {
     this.slideFactor = 1;
     const slowed = slow < 0.999;
     if (slowed !== this._slowed) { this._slowed = slowed; this._applyTint(); }
+    const burning = this.burnFrame;
+    this.burnFrame = false;
+    if (burning !== this._burning) { this._burning = burning; this._applyTint(); }
 
     if (this.isFlyer) this._updateFlyer(dt * k, target);
     else              this._updateCrawler(dt * k, target, dt);

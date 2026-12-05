@@ -270,6 +270,7 @@
         <button id="btn-mute"  class="hud-btn" title="Son">🔊</button>
         <button id="btn-debug-routes" class="hud-btn" title="Routes et normales (debug)">🐞</button>
         <button id="btn-drawing-style" class="hud-btn" title="Dessins des maux : face caméra / à plat">🪧</button>
+        <button id="btn-advice" class="hud-btn" title="Conseils : oui / non">💡</button>
         <span   id="hud-fps"  class="hud-fps-label">--</span>
       </div>
     </div>
@@ -329,12 +330,33 @@
 
     <!-- E.5 : préparation — prochaine vague + bouton de lancement -->
     <div id="wave-prep" class="wave-prep hidden">
+      <!-- H.3 : conseil dynamique, facultatif (main.js) -->
+      <div id="advice-chip" class="advice-chip hidden">
+        <button id="advice-text" class="advice-text"></button>
+        <button id="advice-close" class="advice-close" title="Pas pour cette vague">✕</button>
+      </div>
       <div id="wave-preview" class="wave-preview"></div>
       <button id="wave-launch" class="wave-launch">▶ Lancer la vague</button>
     </div>
 
     <!-- Barre des talismans (E.3) — boutons générés par main.js depuis src/config/talismans.js -->
     <div id="tower-bar" class="tower-bar"></div>
+
+    <!-- H.2 : le fil d'un talisman posé — perles et plume (rempli par main.js) -->
+    <!-- H.2 : tant que le joueur n'a jamais ouvert de fil, une bulle montre où toucher -->
+    <button id="thread-hint" class="thread-hint hidden" type="button">💎 Touche-moi : perles et plume</button>
+    <div id="thread-panel" class="thread-panel hidden" role="dialog" aria-label="Perles et plume">
+      <div class="thread-head">
+        <span id="thread-icon" class="thread-icon"></span>
+        <span id="thread-title" class="thread-title"></span>
+        <button id="thread-close" class="thread-close" title="Fermer">✕</button>
+      </div>
+      <div id="thread-cord" class="thread-cord"></div>
+      <div id="thread-stats" class="thread-stats"></div>
+      <div id="thread-items" class="thread-items"></div>
+      <div id="thread-advice" class="thread-advice hidden"></div>
+      <button id="thread-confirm" class="thread-confirm" disabled></button>
+    </div>
 
     <!-- Barre de placement — visible uniquement en mode placement -->
     <div id="placement-bar" class="placement-bar hidden">

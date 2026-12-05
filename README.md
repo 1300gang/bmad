@@ -122,6 +122,54 @@ disponibles (on peut jouer le niveau d'un proche sans avoir rien débloqué).
   cet emplacement s'entourent de perles fantômes et sont nommés dans la barre
 - Si tu n'as pas assez d'or, les boutons sont grisés automatiquement
 
+### Perles et plumes (phase 4, H.0 – H.3)
+
+Touche un talisman **déjà posé** (hors mode placement) : son **fil** s'ouvre en bas de l'écran.
+Le jeu continue pendant ce temps, comme pour poser un talisman. Tant que tu n'as jamais ouvert de fil,
+une bulle **« 💎 Touche-moi : perles et plume »** flotte au-dessus du dernier talisman posé (la toucher ouvre
+son fil) ; elle ne revient plus ensuite (mémorisé, `ftd.thread.learned`).
+
+| Action | Description |
+|--------|-------------|
+| Tap un talisman posé | Ouvre son fil : il s'allume, sa portée se dessine sur la peau |
+| Tap une perle / une plume | La choisit : les chiffres montrent avant → après, la nouvelle portée apparaît sur la peau |
+| **Enfiler · 35g** / **Attacher la plume** | Paie et l'ajoute au cordon |
+| **✕**, ou tap ailleurs sur le visage | Ferme le fil |
+
+- Le **cordon pend sous le bijou, vers le bas de l'écran**, et se balance quand on penche la tête.
+  Sa longueur dit la puissance du talisman.
+- **Longueur maximale** : front 4 perles, joue 3, menton 2. Une seule plume, au bout.
+- **Prix** : une perle coûte 35 % du prix du talisman, +35 % par perle déjà enfilée (Épine : 35, 45, 60, 70g) ;
+  une plume, 80 % du prix du talisman. Ni revente ni retrait pour l'instant.
+
+| Perle | Effet | Sur |
+|-------|-------|-----|
+| **Ambre** | +15 % de portée | les 4 |
+| **Grenat** | +35 % de puissance (dégâts, ralentissement, recul, bouclier) | les 4 |
+| **Jade** | +25 % de cadence (tirs, impulsions, recharge du bouclier) | Épine, Éventail, Égide |
+| **Azur** | +50 % contre ce qui vole ; l'Épine le vise d'abord | Épine, Ancre, Éventail |
+| **Onyx** | les tirs éclatent : 40 % des dégâts aux maux autour de l'impact | Épine |
+
+| Talisman | Plume | Effet |
+|----------|-------|-------|
+| Épine | **Faucon** | ne vise que ce qui vole : tirs ×2, portée +30 %, dégâts ×1,5 |
+| Épine | **Pic** | dégâts ×3, tirs ÷2 : perce les carapaces |
+| Ancre | **Chouette** | presque à l'arrêt (−85 %), portée −25 % |
+| Ancre | **Héron** | portée ×1,6, ralentit moins |
+| Éventail | **Hirondelle** | impulsions 2× plus fréquentes, recul −30 % |
+| Éventail | **Aigle** | recul ×2, dégâts ×3, impulsions plus rares |
+| Égide | **Cygne** | bouclier ×2, recharge 2× plus lente |
+| Égide | **Paon** | les maux qui mordent un organe protégé brûlent (6 PV/s, teinte orangée) |
+
+Les perles d'un même type s'additionnent, la plume s'applique ensuite. Les portées du fil sont en cm
+(largeur du visage ≈ 14 cm).
+
+**Conseil (H.3)** : pendant la préparation, une bulle 💡 au-dessus de la vague à venir propose une perle,
+une plume ou un talisman d'après la vague (volants, scarabées, nuée, fourmis) et tes organes
+(« Ton nez est à 23 % : pose une Égide à côté ? »). La toucher ouvre le fil du bon talisman, l'objet déjà choisi.
+✕ l'écarte pour cette vague ; le bouton **💡** du HUD coupe ou rallume les conseils (mémorisé).
+Règles dans `src/config/advice.js`.
+
 ### HUD
 
 | Élément | Description |
@@ -265,7 +313,8 @@ de leur fonction. Coûts du preset NORMAL.
 
 Les noms sont provisoires. Règles dans `src/config/talismans.js` + `balance.js`, apparence dans
 `src/entities/TalismanLook.js`. Un talisman posé suit le modèle `{ core, beads: [], feather: null, look }` :
-les perles et la plume (phase 4) sont vides pour l'instant.
+H.0 y enfile des perles et une plume (voir « Perles et plumes » plus haut), `talismanRules()` calcule
+les règles effectives.
 
 ### Malus des organes (E.4)
 
@@ -437,6 +486,18 @@ Unités : la largeur du visage vaut environ 1.
 | PROTECT | `range` | Distance talisman → organe protégé. Depuis le milieu de la joue : œil ≈ 0.18, nez ≈ 0.18, bouche ≈ 0.25. Depuis le menton : bouche ≈ 0.23. Le front est à plus de 0.39 de tout organe |
 | PROTECT | `shield`, `shieldRegen`, `regenDelay` | PV du bouclier, recharge par seconde, secondes sans coup avant la recharge |
 
+#### Perles et plumes (`beads`, commun aux 3 presets, H.0)
+
+| Paramètre | Description |
+|-----------|-------------|
+| `beadShare`, `beadGrowth` | Prix d'une perle = `beadShare` × prix du talisman × (1 + `beadGrowth` × perles déjà enfilées) |
+| `featherShare` | Prix d'une plume = `featherShare` × prix du talisman |
+| `capacity` | Perles max par zone : `forehead`, `cheek`, `chin` (la plume ne compte pas) |
+| `REACH.range`, `FORCE.power`, `QUICK.pace`, `SKY.air` | Bonus par perle (0.15 = +15 %) |
+| `SPLASH.radius`, `SPLASH.share` | Rayon des éclats de l'Onyx (u), part des dégâts par perle |
+| `slowMax` | Ralentissement maximal (0.92 = jamais d'arrêt complet) |
+| `FALCON` … `PEACOCK` | Multiplicateurs de chaque plume ; `PEACOCK.burn` = PV/s de brûlure |
+
 #### Malus des organes (`organFx`, commun aux 3 presets)
 
 | Paramètre | Description |
@@ -544,7 +605,8 @@ bmad/
 │   ├── config/
 │   │   ├── balance.js          # ★ FICHIER D'ÉQUILIBRAGE — édite ici
 │   │   ├── enemyTypes.js       # Géométries + couleurs ennemis (lit balance.js)
-│   │   ├── talismans.js        # Talismans : noms, fonctions, apparence (lit balance.js)
+│   │   ├── talismans.js        # Talismans : noms, fonctions, apparence ; perles et plumes, talismanRules (H.0)
+│   │   ├── advice.js           # H.3 : conseil dynamique (règles qui lisent la vague à venir)
 │   │   ├── organs.js           # Landmarks + labels organes (lit balance.js)
 │   │   └── towerSlots.js       # 13 emplacements de talisman, symétriques (landmarks MindAR)
 │   │
@@ -568,7 +630,7 @@ bmad/
 │   │
 │   ├── systems/
 │   │   ├── EnemySystem.js      # Vagues (waveCleared), spawn, update, dégâts organes
-│   │   ├── TalismanSystem.js   # Placement + règles des 4 talismans (tir, aura, onde, boucliers)
+│   │   ├── TalismanSystem.js   # Placement + règles des 4 talismans (tir, aura, onde, boucliers) ; fil, perles, cordons (H.0–H.2)
 │   │   ├── EconomySystem.js    # Or, HP + boucliers des organes, game over
 │   │   ├── OrganFxSystem.js    # Malus des organes : vision, nuage, écoulement
 │   │   ├── OrganPowerSystem.js # Pouvoirs des organes : jauge, bulle bonus, Souffle, Temps suspendu, Bourrasque
@@ -579,7 +641,7 @@ bmad/
 │   │   ├── LegRig.js           # F.4 : 4 pattes procédurales (pieds posés, IK)
 │   │   ├── WheelRig.js         # F.4 : 4 roues 3D qui tournent selon la distance, face à la caméra
 │   │   ├── Rigs.js             # F.4 : makeRig() + rendu instancié des pattes et roues
-│   │   ├── TalismanLook.js     # Bijoux, rubans posés sur la peau, couronnes de bouclier
+│   │   ├── TalismanLook.js     # Bijoux, rubans posés sur la peau, couronnes de bouclier, cordon qui pend (H.1)
 │   │   └── Projectile.js       # Projectile homing auto-guidé
 │   │
 │   ├── sheet/                  # F.1, F.2 : la feuille de cartes
@@ -698,6 +760,10 @@ Une flèche qui rentre dans la tête = orientation fausse.
 | G.3 | Traverser son niveau : validation par empreinte, Partager débloqué | ✅ (à tester sur appareil) |
 | G.4 | Partager : un fichier .ftd.json, feuille de partage ou téléchargement | ✅ (à tester entre deux téléphones) |
 | G.5 | Niveaux reçus : ouvrir, vérifier, jouer, retirer | ✅ (à tester entre deux téléphones) |
+| H.0 | Perles et plumes : 5 perles, 2 plumes par talisman, prix, longueur selon l'emplacement | ✅ |
+| H.1 | Le cordon qui pend vers le bas de l'écran, sur la peau, et se balance | ✅ |
+| H.2 | Enfiler en jeu : toucher un talisman posé, le fil, avant → après, Enfiler | ✅ |
+| H.3 | Conseil dynamique : une suggestion facultative d'après la vague à venir | ✅ |
 
 ---
 

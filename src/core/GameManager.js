@@ -130,6 +130,8 @@ export class GameManager {
     this.onPowerChange = null;
     /** (state) => void — chaque image : bulle bonus, viseur, consignes, Temps suspendu */
     this.onPowerFrame = null;
+    /** () => void — H.2 : chaque image, pour la bulle « touche-moi » qui suit un talisman posé */
+    this.onTalismanFrame = null;
     /** ({ power, organId, x, y }) => void — E.8 : un organe vient d'attraper la bulle bonus (x, y : px écran) */
     this.onPowerCaught = null;
     /** ({ power, touched?, killed?, hit?, duration?, side? }) => void — un pouvoir vient de partir */
@@ -300,7 +302,7 @@ export class GameManager {
 
     this.talismanSystem.addEventListener('talismanPlaced', (e) => {
       this.audio.playTalismanPlaced();
-      this.onToast?.(`${e.detail.label} posée ✓`, 'success');
+      this.onToast?.(`${e.detail.label} ${e.detail.type === 'PUSH' ? 'posé' : 'posée'} ✓`, 'success'); // l'Éventail est masculin
       this.onGoldChange?.(this.economySystem.gold);
     });
 
@@ -325,6 +327,23 @@ export class GameManager {
         }
       }
       this.onPlacementModeChange?.(e.detail);
+    });
+
+    // H.2 : fil d'un talisman posé — ouvert / fermé, perle enfilée, échec
+    this.talismanSystem.addEventListener('selectionChanged', (e) => {
+      this.onTalismanSelection?.(e.detail.talisman);
+    });
+    this.talismanSystem.addEventListener('threaded', (e) => {
+      const { item, label } = e.detail;
+      if (item.kind === 'bead') this.audio.playBead(); else this.audio.playFeather();
+      this.onToast?.(`${label} ${item.kind === 'bead' ? 'enfilée' : 'attachée'} ✓`, 'success');
+      this.onGoldChange?.(this.economySystem.gold);
+      this.onThreaded?.(e.detail);
+    });
+    this.talismanSystem.addEventListener('threadFailed', (e) => {
+      this.audio.playUIClick();
+      const { reason } = e.detail;
+      this.onToast?.(reason === 'not_enough_gold' ? 'Or insuffisant !' : `Impossible : ${reason}`, 'error');
     });
 
     // E.3 : aperçu (portée, organes couverts par l'Égide)
@@ -790,6 +809,7 @@ export class GameManager {
     if (this._gameOver || this._victory) return;
     this._victory = true;
     this.talismanSystem?.exitPlacementMode();
+    this.talismanSystem?.deselect();
     const organs = ORGAN_LIST.map(({ id, label }) => {
       const { hp = 0, maxHp = 1 } = this.economySystem.organs[id] ?? {};
       return { id, label, hp, maxHp, alive: hp > 0 };
@@ -828,6 +848,7 @@ export class GameManager {
     if (this.economySystem) this.organFx?.update(dt, this.economySystem.organs);
     // E.6 / E.8 : viseur, consignes, Temps suspendu (cachés en pause, hors vague, en fin de partie)
     if (this.onPowerFrame && this.organPower) this.onPowerFrame(this.powerState);
+    this.onTalismanFrame?.();
     this.debugRoutes?.update(dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -977,6 +998,75 @@ export class GameManager {
 
   get placementMode() { return this.talismanSystem?.placementMode ?? false; }
 
+  // ----------------------------------------------------------------
+  // H.2 — Fil d'un talisman posé : perles et plume
+  // ----------------------------------------------------------------
+
+  /**
+   * Toucher le visage hors placement : ouvre le fil du talisman touché.
+   * @returns {object|null} le talisman, ou null (rien de posé là)
+   */
+  pickTalismanAt(clientX, clientY) {
+    if (this._gameOver || this._victory) return null;
+    const t = this.talismanSystem?.talismanAt(clientX, clientY) ?? null;
+    if (t && t !== this.talismanSystem.selected) {
+      this.audio.playUIClick();
+      this.talismanSystem.select(t);
+    }
+    return t;
+  }
+
+  /** Ouvre le fil de ce talisman (conseil H.3). */
+  selectTalisman(t) {
+    if (this._gameOver || this._victory) return;
+    this.talismanSystem?.select(t);
+  }
+
+  /**
+   * Position d'un talisman posé à l'écran (px CSS, repère de la fenêtre), pour la bulle
+   * « touche-moi ». null sans visage suivi.
+   */
+  talismanScreen(t, out) {
+    const ts = this.talismanSystem;
+    if (!this.faceTracked || !ts || !t) return null;
+    const v = _organPos.copy(t.point);
+    ts.parentGroup.localToWorld(v).project(this.camera);
+    if (v.z > 1) return null; // derrière la caméra
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    out.x = rect.left + (v.x + 1) / 2 * rect.width;
+    out.y = rect.top + (1 - v.y) / 2 * rect.height;
+    return out;
+  }
+
+  /** Ferme le fil. */
+  deselectTalisman() { this.talismanSystem?.deselect(); }
+
+  /** Talisman dont le fil est ouvert, ou null. */
+  get selectedTalisman() { return this.talismanSystem?.selected ?? null; }
+
+  /** Talismans posés (modèle, règles, zone…). */
+  get talismans() { return this.talismanSystem?.talismans ?? []; }
+
+  /** H.3 : Égides posées qui couvrent cet organe (conseil « organe faible »). */
+  egidesCovering(organId) {
+    const tg = this.enemySystem?.organTargets?.[organId];
+    if (!tg) return [];
+    return this.talismans.filter(t => t.rules.id === 'PROTECT' && t.point.distanceTo(tg.point) <= t.rules.range);
+  }
+
+  /** Aperçu d'une perle / plume dans le fil (portée sur la peau). */
+  previewThreadItem(item) { this.talismanSystem?.previewItem(item); }
+
+  /**
+   * Enfile une perle ou attache la plume sur le talisman du fil.
+   * @param {{ kind: 'bead'|'feather', id: string }} item
+   */
+  threadItem(item) {
+    const ts = this.talismanSystem;
+    if (!ts?.selected) return false;
+    return ts.thread(ts.selected, item, (cost) => this.economySystem?.spend(cost) ?? false);
+  }
+
   /** true si le joueur peut se payer ce talisman. @param {string} core */
   canAfford(core) {
     const def = TALISMANS[core];
@@ -999,6 +1089,7 @@ export class GameManager {
 
     console.log(`[BMAD] GAME OVER — tous les organes détruits : ${deadLabels.join(', ')}`);
     this.talismanSystem?.exitPlacementMode();
+    this.talismanSystem?.deselect();
     this.onOrganHealthChange?.(this.economySystem.organs);
     this.audio.playGameOver();
     this._setPhase('gameover');

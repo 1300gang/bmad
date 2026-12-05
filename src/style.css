@@ -789,6 +789,197 @@ html, body {
 }
 .story-continue:active { background: rgba(255, 255, 255, 0.12); }
 
+/* ============================================================
+   H.2 — Le fil d'un talisman posé : perles et plume
+   ============================================================ */
+
+/* Fil ouvert : la barre des talismans et la préparation laissent la place */
+.hud-threading .tower-bar,
+.hud-threading .wave-prep { display: none; }
+
+.thread-panel {
+  position: absolute;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  transform: translateX(-50%);
+  width: calc(100vw - 16px);
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 12px;
+  background: rgba(10, 8, 6, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 16px;
+  color: #fff;
+  pointer-events: auto;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  animation: thread-in 0.18s ease-out;
+}
+@keyframes thread-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+
+/* Bulle « touche-moi » au-dessus du dernier talisman posé, tant qu'aucun fil n'a été ouvert.
+   Placée chaque image par main.js (left / top = le bijou) ; la pointe montre le bijou. */
+.thread-hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, calc(-100% - 22px));
+  padding: 6px 10px;
+  background: rgba(10, 8, 6, 0.85);
+  border: 1px solid rgba(255, 215, 120, 0.55);
+  border-radius: 12px;
+  color: #ffe6a8;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: thread-hint-bob 1.6s ease-in-out infinite;
+}
+.thread-hint::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-right: inherit;
+  border-bottom: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+@keyframes thread-hint-bob {
+  50% { transform: translate(-50%, calc(-100% - 28px)); }
+}
+
+.thread-head { display: flex; align-items: center; gap: 8px; }
+.thread-icon svg { display: block; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+.thread-title { flex: 1; font-size: 0.9rem; font-weight: 600; }
+.thread-title small { font-weight: 400; opacity: 0.65; margin-left: 4px; }
+.thread-close {
+  width: 32px; height: 32px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid rgba(255,255,255,0.18);
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.9rem;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.thread-cord { display: flex; justify-content: center; }
+.thread-cord svg { display: block; overflow: visible; }
+.thread-ghost { animation: thread-ghost 0.9s ease-in-out infinite alternate; }
+@keyframes thread-ghost { from { opacity: 0.35; } to { opacity: 0.9; } }
+
+.thread-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 12px;
+  font-size: 0.74rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  opacity: 0.92;
+}
+.thread-stat b { color: #ffd76a; font-weight: 600; }
+.thread-stat span { opacity: 0.65; }
+
+/* Perles et plumes : une rangée qui défile au doigt */
+.thread-items {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.thread-item {
+  position: relative;
+  flex: 0 0 auto;
+  width: 98px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 5px 5px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.16);
+  border-radius: 12px;
+  color: #fff;
+  cursor: pointer;
+  scroll-snap-align: start;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.15s, background 0.15s, opacity 0.2s;
+}
+.thread-item-feather { background: rgba(255, 215, 106, 0.07); }
+.thread-item.selected { border-color: #ffd76a; background: rgba(255, 215, 106, 0.16); }
+.thread-item:disabled { opacity: 0.38; cursor: not-allowed; }
+.thread-item-swatch svg { display: block; }
+.thread-item-name { font-size: 0.74rem; font-weight: 600; }
+.thread-item-effect { font-size: 0.6rem; line-height: 1.2; opacity: 0.78; text-align: center; min-height: 2.4em; }
+.thread-item-cost { font-size: 0.68rem; opacity: 0.8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.thread-item-badge { position: absolute; top: -6px; right: -4px; font-size: 0.85rem; filter: drop-shadow(0 0 4px rgba(255, 215, 106, 0.9)); }
+.thread-item.advised { border-color: rgba(255, 215, 106, 0.6); }
+
+.thread-advice { font-size: 0.72rem; text-align: center; color: #ffe39a; }
+
+.thread-confirm {
+  align-self: center;
+  min-width: 60%;
+  padding: 9px 16px;
+  background: rgba(0, 200, 80, 0.25);
+  border: 1px solid rgba(0, 200, 80, 0.45);
+  border-radius: 999px;
+  color: #5dff9b;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.thread-confirm:disabled { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.15); color: rgba(255,255,255,0.55); cursor: default; }
+
+/* ============================================================
+   H.3 — Conseil dynamique (préparation)
+   ============================================================ */
+.advice-chip {
+  display: flex;
+  align-items: stretch;
+  max-width: min(460px, calc(100vw - 24px));
+  background: rgba(40, 30, 6, 0.82);
+  border: 1px solid rgba(255, 215, 106, 0.55);
+  border-radius: 14px;
+  box-shadow: 0 0 14px rgba(255, 215, 106, 0.25);
+  pointer-events: auto;
+  animation: story-in 0.5s ease both;
+}
+.advice-text {
+  flex: 1;
+  padding: 7px 10px;
+  background: none;
+  border: none;
+  color: #ffe9b0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.advice-text small { opacity: 0.7; white-space: nowrap; }
+.advice-chip.advice-poor .advice-text { color: rgba(255, 233, 176, 0.6); }
+.advice-close {
+  padding: 0 10px;
+  background: none;
+  border: none;
+  border-left: 1px solid rgba(255, 215, 106, 0.3);
+  color: rgba(255, 233, 176, 0.75);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* --- Préparation : prochaine vague + bouton de lancement --- */
 .wave-prep {
   position: absolute;

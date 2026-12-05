@@ -13,20 +13,20 @@
 
 export const TOWER_SLOTS = [
   // --- Front (5) ---
-  { id: 'forehead_c',  label: 'Front centre',    landmarkIndex: 10  },
-  { id: 'forehead_l',  label: 'Front gauche ext', landmarkIndex: 67  },
-  { id: 'forehead_r',  label: 'Front droite ext', landmarkIndex: 297 },
-  { id: 'forehead_ll', label: 'Front gauche int', landmarkIndex: 109 },
-  { id: 'forehead_rr', label: 'Front droite int', landmarkIndex: 338 },
+  { id: 'forehead_c',  label: 'Front centre',    landmarkIndex: 10, zone: 'forehead' },
+  { id: 'forehead_l',  label: 'Front gauche ext', landmarkIndex: 67, zone: 'forehead' },
+  { id: 'forehead_r',  label: 'Front droite ext', landmarkIndex: 297, zone: 'forehead' },
+  { id: 'forehead_ll', label: 'Front gauche int', landmarkIndex: 109, zone: 'forehead' },
+  { id: 'forehead_rr', label: 'Front droite int', landmarkIndex: 338, zone: 'forehead' },
   // --- Joue gauche (3) ---
-  { id: 'cheek_l_h',  label: 'Joue gauche haut', landmarkIndex: 116 },
-  { id: 'cheek_l_m',  label: 'Joue gauche mid',  landmarkIndex: 36  },
-  { id: 'cheek_l_lo', label: 'Joue gauche bas',  landmarkIndex: 147 },
+  { id: 'cheek_l_h',  label: 'Joue gauche haut', landmarkIndex: 116, zone: 'cheek' },
+  { id: 'cheek_l_m',  label: 'Joue gauche mid',  landmarkIndex: 36, zone: 'cheek' },
+  { id: 'cheek_l_lo', label: 'Joue gauche bas',  landmarkIndex: 147, zone: 'cheek' },
   // --- Joue droite (3) ---
-  { id: 'cheek_r_h',  label: 'Joue droite haut', landmarkIndex: 345 },
-  { id: 'cheek_r_m',  label: 'Joue droite mid',  landmarkIndex: 266 },
-  { id: 'cheek_r_lo', label: 'Joue droite bas',  landmarkIndex: 376 },
+  { id: 'cheek_r_h',  label: 'Joue droite haut', landmarkIndex: 345, zone: 'cheek' },
+  { id: 'cheek_r_m',  label: 'Joue droite mid',  landmarkIndex: 266, zone: 'cheek' },
+  { id: 'cheek_r_lo', label: 'Joue droite bas',  landmarkIndex: 376, zone: 'cheek' },
   // --- Menton (2) ---
-  { id: 'chin_l', label: 'Menton gauche', landmarkIndex: 208 },
-  { id: 'chin_r', label: 'Menton droite', landmarkIndex: 428 },
+  { id: 'chin_l', label: 'Menton gauche', landmarkIndex: 208, zone: 'chin' },
+  { id: 'chin_r', label: 'Menton droite', landmarkIndex: 428, zone: 'chin' },
 ];

@@ -19,10 +19,17 @@
 //   - genre du niveau joué (jeu, essai, créé, reçu) : progression, fin, retour
 //   - un niveau créé gagné est « traversé » et débloque Partager
 //   - Partager et niveaux reçus (src/ui/ShareUI.js)
+// Phase 4 (H.2, H.3) :
+//   - toucher un talisman posé ouvre son fil : perles et plume (setupThreadUI)
+//   - conseil dynamique pendant la préparation, facultatif (setupAdviceUI)
 // ============================================================
 
 import { GameManager } from './core/GameManager.js';
-import { TALISMAN_LIST, METALS } from './config/talismans.js';
+import {
+  TALISMAN_LIST, TALISMANS, METALS, BEADS, FEATHERS, beadsFor, feathersFor, cordCapacity,
+  itemPrice, threadBlocker, withItem, talismanRules, rulesStats,
+} from './config/talismans.js';
+import { advise } from './config/advice.js';
 import { LEVELS, findLevel, nextLevel, levelKind } from './levels/index.js';
 import { waveComposition } from './levels/levelFormat.js';
 import { resolveMau, mauDrawing, mauLabel, isDefaultMau } from './config/maux.js';
@@ -222,6 +229,9 @@ function setupUIOnce() {
   setupCalibrationPanel();
   setupPositioningPanel();
   setupTalismanUI();
+  setupThreadUI();   // H.2
+  setupAdviceUI();   // H.3
+  setupThreadHint(); // H.2 : où toucher
   setupOrganUI();
   setupHUD();
   setupLevelFlow();
@@ -630,10 +640,332 @@ function setupTalismanUI() {
 
   // --- Tap sur le visage (AR canvas) : sélectionne l'emplacement le plus proche ---
   // Le HUD est pointer-events:none, donc les taps passent vers arContainer.
+  // H.2 : hors placement, toucher un talisman posé ouvre son fil ; ailleurs, le ferme.
   arContainer.addEventListener('pointerdown', (e) => {
-    if (!game.placementMode) return;
-    game.handlePlacementTap(e.clientX, e.clientY);
+    if (game.placementMode) { game.handlePlacementTap(e.clientX, e.clientY); return; }
+    if (!game.pickTalismanAt(e.clientX, e.clientY) && game.selectedTalisman) game.deselectTalisman();
   });
+}
+
+// --- H.2 : le fil d'un talisman posé (perles et plume) ---
+
+const ZONE_LABEL = { forehead: 'front', cheek: 'joue', chin: 'menton' };
+const sameItem = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
+
+/** Une perle (pastille ronde, liseré sombre). */
+function beadSwatch(color, size = 22) {
+  return `<svg viewBox="0 0 22 22" width="${size}" height="${size}" aria-hidden="true"><circle cx="11" cy="11" r="8" fill="${hex(color)}" stroke="#241608" stroke-width="1.6"/><circle cx="8.3" cy="8.2" r="2.2" fill="#fff" opacity="0.45"/></svg>`;
+}
+
+/** Une plume vue à plat (même couleur, barres, œil du paon). */
+function featherSwatch(def) {
+  const { bars = null, eye = null, fork = false } = def.shape;
+  const tip = fork ? 'L27 7 L24 11 L27 15' : 'Q30 11 27 11';
+  let extra = '';
+  if (bars != null) extra += [9, 14, 19].map(x => `<line x1="${x}" y1="6.5" x2="${x}" y2="15.5" stroke="${hex(bars)}" stroke-width="1.6"/>`).join('');
+  if (eye != null) extra += `<circle cx="21" cy="11" r="3.6" fill="#d9b23a"/><circle cx="21" cy="11" r="2" fill="${hex(eye)}"/>`;
+  return `<svg viewBox="0 0 32 22" width="32" height="22" aria-hidden="true">`
+    + `<path d="M3 11 C7 3, 20 3, 27 7 ${tip} C20 19, 7 19, 3 11 Z" fill="${hex(def.color)}" stroke="#241608" stroke-width="1.4"/>`
+    + extra + `<line x1="1" y1="11" x2="25" y2="11" stroke="#241608" stroke-width="1.1"/></svg>`;
+}
+
+/** Le cordon du fil, à l'horizontale : bijou, perles enfilées, places libres, plume. */
+function cordSvg(model, cap, item) {
+  const step = 24, x0 = 10, first = 34, fx = first + (cap - 1) * step + 14, y = 13;
+  const W = fx + 30;
+  let out = `<line x1="${x0}" y1="${y}" x2="${fx}" y2="${y}" stroke="#b08550" stroke-width="2"/>`;
+  out += `<path d="M${x0} ${y - 8} L${x0 + 8} ${y} L${x0} ${y + 8} L${x0 - 8} ${y} Z" fill="#d9a441" stroke="#4a2f08" stroke-width="1.4"/>`;
+  for (let i = 0; i < cap; i++) {
+    const cx = first + i * step;
+    const id = model.beads[i];
+    if (id) out += `<circle cx="${cx}" cy="${y}" r="8" fill="${hex(BEADS[id].color)}" stroke="#241608" stroke-width="1.6"/>`;
+    else if (i === model.beads.length && item?.kind === 'bead') out += `<circle class="thread-ghost" cx="${cx}" cy="${y}" r="8" fill="${hex(BEADS[item.id].color)}" stroke="#fff" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+    else out += `<circle cx="${cx}" cy="${y}" r="7" fill="rgba(0,0,0,0.3)" stroke="rgba(255,255,255,0.4)" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  }
+  const leaf = `M${fx} ${y} C${fx + 6} ${y - 9}, ${fx + 20} ${y - 8}, ${fx + 27} ${y} C${fx + 20} ${y + 8}, ${fx + 6} ${y + 9}, ${fx} ${y} Z`;
+  if (model.feather) out += `<path d="${leaf}" fill="${hex(FEATHERS[model.feather].color)}" stroke="#241608" stroke-width="1.4"/>`;
+  else if (item?.kind === 'feather') out += `<path class="thread-ghost" d="${leaf}" fill="${hex(FEATHERS[item.id].color)}" stroke="#fff" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  else out += `<path d="${leaf}" fill="rgba(0,0,0,0.3)" stroke="rgba(255,255,255,0.4)" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  return `<svg viewBox="0 0 ${W} 26" width="${W}" height="26" aria-label="Cordon : ${model.beads.length} perle(s) sur ${cap}${model.feather ? ', une plume' : ''}">${out}</svg>`;
+}
+
+/** H.3 : conseils du moment (vides si coupés). Branché par setupAdviceUI. */
+let adviceOn = () => true;
+function currentAdvice() {
+  if (!adviceOn() || !game.currentWave || !game.talismanSystem) return [];
+  return advise({
+    wave:       game.currentWave,
+    rest:       game.level?.waves.slice(game.waveIndex),
+    waveNumber: game.waveNumber,
+    talismans:  game.talismans,
+    organs:     game.getOrgans(),
+    coverers:   (id) => game.egidesCovering(id),
+  });
+}
+
+/** Ouvre le fil d'un talisman, une perle / plume déjà choisie (conseil). Branché par setupThreadUI. */
+let openThread = () => {};
+/** Redessine le fil ouvert (conseils coupés / rallumés). Branché par setupThreadUI. */
+let renderThread = () => {};
+
+function setupThreadUI() {
+  const panel      = document.getElementById('thread-panel');
+  const iconEl     = document.getElementById('thread-icon');
+  const titleEl    = document.getElementById('thread-title');
+  const cordEl     = document.getElementById('thread-cord');
+  const statsEl    = document.getElementById('thread-stats');
+  const itemsEl    = document.getElementById('thread-items');
+  const adviceEl   = document.getElementById('thread-advice');
+  const confirmBtn = document.getElementById('thread-confirm');
+  const closeBtn   = document.getElementById('thread-close');
+
+  let item = null;        // perle / plume choisie (aperçu)
+  let pendingItem = null; // choisie d'avance par un conseil
+
+  function renderStats(t) {
+    const before = rulesStats(t.rules);
+    const after = item ? rulesStats(talismanRules(withItem(t.model, item))) : [];
+    const keys = [...new Set([...before.map(x => x.key), ...after.map(x => x.key)])];
+    statsEl.replaceChildren(...keys.map(key => {
+      const b = before.find(x => x.key === key), a = after.find(x => x.key === key);
+      const el = document.createElement('span');
+      el.className = 'thread-stat';
+      if (a && (!b || a.text !== b.text)) el.innerHTML = `${a.label} <span>${b ? b.text : (a.none ?? '—')} →</span> <b>${a.text}</b>`;
+      else el.textContent = `${b.label} ${b.text}`;
+      return el;
+    }));
+  }
+
+  function render() {
+    const t = game.selectedTalisman;
+    if (!t) return;
+    const model = t.model, core = TALISMANS[model.core], cap = cordCapacity(t.zone);
+    const gold = game.getGold();
+    const advice = currentAdvice().find(a => a.target === t && a.item);
+
+    iconEl.innerHTML = talismanIcon(core);
+    titleEl.textContent = core.label;
+    const sub = document.createElement('small');
+    sub.textContent = `${ZONE_LABEL[t.zone] ?? ''} · ${model.beads.length}/${cap} perles${model.feather ? ' · plume' : ''}`;
+    titleEl.append(sub);
+    cordEl.innerHTML = cordSvg(model, cap, item);
+    renderStats(t);
+
+    // Perles et plumes de ce talisman
+    const scroll = itemsEl.scrollLeft;
+    const list = [
+      ...beadsFor(model.core).map(def => ({ it: { kind: 'bead', id: def.id }, def, effect: def.effect(model.core) })),
+      ...feathersFor(model.core).map(def => ({ it: { kind: 'feather', id: def.id }, def, effect: def.effect })),
+    ];
+    itemsEl.replaceChildren(...list.map(({ it, def, effect }) => {
+      const blocker = threadBlocker(model, t.zone, it);
+      const price = itemPrice(model, it);
+      const advised = sameItem(advice?.item, it);
+      const btn = document.createElement('button');
+      btn.className = 'thread-item'
+        + (it.kind === 'feather' ? ' thread-item-feather' : '')
+        + (sameItem(it, item) ? ' selected' : '')
+        + (advised ? ' advised' : '');
+      btn.dataset.kind = it.kind;
+      btn.dataset.id = it.id;
+      btn.disabled = !!blocker || (price > gold && !sameItem(it, item));
+      btn.title = `${def.fullLabel} : ${effect}`;
+      btn.innerHTML = `<span class="thread-item-swatch">${it.kind === 'bead' ? beadSwatch(def.color) : featherSwatch(def)}</span>`
+        + '<span class="thread-item-name"></span><span class="thread-item-effect"></span><span class="thread-item-cost"></span>'
+        + (advised ? '<span class="thread-item-badge" aria-label="conseillé">💡</span>' : '');
+      btn.querySelector('.thread-item-name').textContent = def.label;
+      btn.querySelector('.thread-item-effect').textContent = effect;
+      btn.querySelector('.thread-item-cost').textContent = blocker ?? `${price}g`;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        game.audio.playUIClick();
+        item = sameItem(it, item) ? null : it;
+        game.previewThreadItem(item);
+        render();
+      });
+      return btn;
+    }));
+    itemsEl.scrollLeft = scroll;
+
+    // H.3 : la raison du conseil, en une ligne
+    adviceEl.classList.toggle('hidden', !advice);
+    if (advice) adviceEl.textContent = `💡 ${advice.reason}`;
+
+    // Bouton : « Enfiler · 40g »
+    if (!item) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Choisis une perle ou une plume';
+    } else {
+      const blocker = threadBlocker(model, t.zone, item);
+      const price = itemPrice(model, item);
+      confirmBtn.disabled = !!blocker || price > gold;
+      confirmBtn.textContent = blocker ? `Impossible : ${blocker}`
+        : price > gold ? `Il manque ${price - gold}g`
+        : `${item.kind === 'bead' ? 'Enfiler' : 'Attacher la plume'} · ${price}g`;
+    }
+  }
+
+  renderThread = () => { if (game.selectedTalisman) render(); };
+
+  openThread = (t, it = null) => {
+    pendingItem = it;
+    if (game.selectedTalisman === t) {
+      item = pendingItem;
+      pendingItem = null;
+      game.previewThreadItem(item);
+      render();
+    } else game.selectTalisman(t);
+  };
+
+  // Ouvert / fermé (toucher un talisman, ✕, toucher ailleurs, placement, fin de partie)
+  game.onTalismanSelection = (t) => {
+    hud.classList.toggle('hud-threading', !!t);
+    panel.classList.toggle('hidden', !t);
+    item = t ? pendingItem : null;
+    pendingItem = null;
+    if (!t) return;
+    if (item) game.previewThreadItem(item);
+    itemsEl.scrollLeft = 0;
+    render();
+    // Objet choisi d'avance (conseil) : visible dans la rangée
+    itemsEl.querySelector('.thread-item.selected')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
+
+  game.onThreaded = () => { item = null; render(); refreshAdvice(); };
+
+  // L'or change pendant une vague : prix et boutons à jour
+  const prevGold = game.onGoldChange;
+  game.onGoldChange = (gold) => { prevGold?.(gold); if (game.selectedTalisman) render(); };
+
+  confirmBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (item) game.threadItem(item);
+  });
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    game.audio.playUIClick();
+    game.deselectTalisman();
+  });
+
+  levelResets.push(() => {
+    item = pendingItem = null;
+    hud.classList.remove('hud-threading');
+    panel.classList.add('hidden');
+  });
+}
+
+// --- H.2 : où toucher ? Une bulle au-dessus du dernier talisman posé, jusqu'au premier fil ouvert ---
+
+const THREAD_LEARNED_KEY = 'ftd.thread.learned';
+
+function setupThreadHint() {
+  const hintEl = document.getElementById('thread-hint');
+  let learned = false;
+  try { learned = localStorage.getItem(THREAD_LEARNED_KEY) === '1'; } catch { /* stockage indisponible */ }
+  let target = null;          // talisman sous la bulle (null = bulle cachée)
+  const pos = { x: 0, y: 0 };
+
+  const hide = () => {
+    if (!target) return;
+    target = null;
+    hintEl.classList.add('hidden');
+  };
+
+  // Premier fil ouvert (toucher, bulle ou conseil) : c'est appris, la bulle ne revient plus
+  const prevSelection = game.onTalismanSelection;
+  game.onTalismanSelection = (t) => {
+    prevSelection?.(t);
+    if (!t || learned) return;
+    learned = true;
+    try { localStorage.setItem(THREAD_LEARNED_KEY, '1'); } catch { /* stockage indisponible */ }
+    hide();
+  };
+
+  hintEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!target) return;
+    game.audio.playUIClick();
+    game.selectTalisman(target);
+  });
+
+  // Chaque image : suit le bijou du dernier talisman posé (préparation et vague, hors placement)
+  game.onTalismanFrame = () => {
+    if (learned) return;
+    const list = game.talismans;
+    const playing = game.phase === 'prep' || game.phase === 'wave';
+    const t = playing && !game.placementMode && !game.selectedTalisman ? list[list.length - 1] ?? null : null;
+    if (!t || !game.talismanScreen(t, pos)) { hide(); return; }
+    if (t !== target) { target = t; hintEl.classList.remove('hidden'); }
+    hintEl.style.left = pos.x.toFixed(1) + 'px';
+    hintEl.style.top = pos.y.toFixed(1) + 'px';
+  };
+
+  levelResets.push(hide);
+}
+
+// --- H.3 : conseil dynamique, pendant la préparation ---
+
+const ADVICE_OFF_KEY = 'ftd.advice.off';
+/** Recalcule le conseil affiché. Branché par setupAdviceUI. */
+let refreshAdvice = () => {};
+
+function setupAdviceUI() {
+  const chip     = document.getElementById('advice-chip');
+  const textBtn  = document.getElementById('advice-text');
+  const closeBtn = document.getElementById('advice-close');
+  const toggle   = document.getElementById('btn-advice');
+
+  let off = false;
+  try { off = localStorage.getItem(ADVICE_OFF_KEY) === '1'; } catch { /* ignoré */ }
+  adviceOn = () => !off;
+
+  let shown = null;            // conseil affiché
+  const dismissed = new Set(); // écartés (✕) pour la vague en cours
+  let dismissedWave = -1;
+
+  refreshAdvice = () => {
+    if (game.waveIndex !== dismissedWave) { dismissed.clear(); dismissedWave = game.waveIndex; }
+    shown = game.phase === 'prep' ? currentAdvice().find(a => !dismissed.has(a.key)) ?? null : null;
+    chip.classList.toggle('hidden', !shown);
+    if (!shown) return;
+    textBtn.textContent = `💡 ${shown.text} `;
+    const price = document.createElement('small');
+    price.textContent = `· ${shown.price}g`;
+    textBtn.append(price);
+    chip.classList.toggle('advice-poor', shown.price > game.getGold());
+  };
+
+  textBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!shown) return;
+    game.audio.playUIClick();
+    if (shown.target) openThread(shown.target, shown.item);
+    else if (shown.place) game.enterTalismanPlacement(shown.place);
+  });
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    game.audio.playUIClick();
+    if (shown) dismissed.add(shown.key);
+    refreshAdvice();
+  });
+
+  const syncToggle = () => toggle.classList.toggle('hud-btn-active', !off);
+  syncToggle();
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    off = !off;
+    try { localStorage.setItem(ADVICE_OFF_KEY, off ? '1' : '0'); } catch { /* ignoré */ }
+    syncToggle();
+    game.onToast?.(off ? '💡 Conseils : non' : '💡 Conseils : oui', 'info');
+    refreshAdvice();
+    renderThread();
+  });
+
+  // Or qui change (talisman posé, perle enfilée…) : le conseil suit
+  const prevGold = game.onGoldChange;
+  game.onGoldChange = (gold) => { prevGold?.(gold); refreshAdvice(); };
+
+  levelResets.push(() => { dismissed.clear(); dismissedWave = -1; refreshAdvice(); });
 }
 
 // --- Barres de vie des organes + Game Over (C.3) ---
@@ -941,6 +1273,7 @@ function setupLevelFlow() {
     prep.classList.toggle('hidden', !isPrep);
     clearInterval(faceTimer);
     faceTimer = null;
+    refreshAdvice(); // H.3
     if (isPrep) {
       renderPreview();
       syncLaunch();
